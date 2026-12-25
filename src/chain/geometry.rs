@@ -55,8 +55,15 @@ impl Chain<'_> {
         // Blocks share the visible width (inside a sideways scroll area, the clip is what's seen).
         let view = self.width;
         let fit = (view - 8.0 - 2.0 * io_w() - (total_cols as f32 + 1.0) * gap()) / total_cols.max(1) as f32;
-        // On a phone the blocks may be narrower, so that a whole path fits a phone held sideways.
-        let narrowest = if crate::theme::compact(ui.ctx()) { 62.0 } else { 86.0 };
+        // On a phone the blocks may be narrower, so that a whole path fits a phone held sideways; on a tablet's touch screen
+        // a little narrower than on a desktop, so a path fits beside the presets panel.
+        let narrowest = if crate::theme::compact(ui.ctx()) {
+            62.0
+        } else if crate::theme::touch() {
+            72.0
+        } else {
+            86.0
+        };
         BW.with(|c| c.set(fit.clamp(narrowest, 170.0)));
         let width = 2.0 * io_w() + (total_cols as f32 + 1.0) * gap() + total_cols as f32 * bw();
         let height = rows as f32 * bh() + (rows - 1) as f32 * row_gap() + 8.0;
