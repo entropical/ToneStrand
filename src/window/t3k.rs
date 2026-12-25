@@ -5,6 +5,7 @@ use std::collections::HashSet;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::Sender;
 
+use super::irs::ir_tabs;
 use super::t3k_images::Thumbs;
 use super::*;
 use crate::tone3000::api::{Client, Model, Named, Page, Search, Sort, Tone, GEARS};
@@ -639,32 +640,55 @@ impl App {
         let now = tone3000::now_secs();
         let t = &mut self.t3k;
         // The details of the picked capture, beside the grid.
-        if t.signed_in() && t.selected.is_some() {
+        // On a phone the details are a page of their own (with a way back), not a panel beside the grid.
+        let detail_page = theme::compact(ctx) && t.signed_in() && t.selected.is_some();
+        if detail_page {
+            egui::CentralPanel::default().frame(egui::Frame::new().fill(bg()).inner_margin(egui::Margin::same(10))).show(ctx, |ui| {
+                if ui.button("Back to the results").clicked() {
+                    t.selected = None;
+                }
+                ui.add_space(6.0);
+                egui::ScrollArea::vertical().id_salt("t3k_detail_page").auto_shrink([false, false]).show(ui, |ui| {
+                    detail(ui, t, &have_models, &mut act);
+                });
+            });
+        } else if t.signed_in() && t.selected.is_some() {
             egui::SidePanel::right("t3k_detail")
                 .exact_width(420.0)
                 .resizable(false)
                 .frame(egui::Frame::new().fill(bg()).inner_margin(egui::Margin { left: 6, right: 18, top: 18, bottom: 12 }))
                 .show(ctx, |ui| detail(ui, t, &have_models, &mut act));
         }
-        egui::CentralPanel::default().frame(egui::Frame::new().fill(bg()).inner_margin(egui::Margin::same(18))).show(ctx, |ui| {
-            ui.horizontal(|ui| {
-                if let Some(i) = theme::segmented(ui, &["On the pedal", "On this computer", "TONE3000"], 2) {
+        if !detail_page {
+            egui::CentralPanel::default().frame(egui::Frame::new().fill(bg()).inner_margin(egui::Margin::same(18))).show(ctx, |ui| {
+            ui.horizontal_wrapped(|ui| {
+                if let Some(i) = theme::segmented(ui, ir_tabs(ui.ctx()), 2) {
                     act = Some(Act::Back(i));
                 }
                 ui.add_space(8.0);
-                ui.label(RichText::new("NAM captures").size(26.0).strong());
+                ui.add(egui::Label::new(RichText::new("NAM captures").size(26.0).strong()).extend());
                 theme::help(
                     ui,
                     "Find NAM captures on tone3000.com and save them into your IR and NAM library. They are kept on this computer, so they work without \
                      internet. Only captures the NAM A2 Lite block can run are shown unless you turn that filter off.",
                 );
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                if theme::compact(ui.ctx()) {
+                    // A phone: on a line of its own, where it can't run over the title.
+                    ui.end_row();
+                    ui.label(RichText::new("Powered by").small().color(muted()));
+                    ui.hyperlink_to(RichText::new("tone3000.com").small(), SITE);
                     if t.signed_in() && ui.small_button("Sign out").clicked() {
                         act = Some(Act::SignOut);
                     }
-                    ui.hyperlink_to(RichText::new("tone3000.com").small(), SITE);
-                    ui.label(RichText::new("Powered by").small().color(muted()));
-                });
+                } else {
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        if t.signed_in() && ui.small_button("Sign out").clicked() {
+                            act = Some(Act::SignOut);
+                        }
+                        ui.hyperlink_to(RichText::new("tone3000.com").small(), SITE);
+                        ui.label(RichText::new("Powered by").small().color(muted()));
+                    });
+                }
             });
             ui.add_space(6.0);
             if let Some((good_news, text)) = &t.message {
@@ -680,7 +704,7 @@ impl App {
                 if let Some(i) = theme::segmented(ui, &["All captures", "My likes"], usize::from(t.favourites_only)) {
                     act = Some(Act::FavouritesOnly(i == 1));
                 }
-                let r = theme::search_box(ui, &mut t.query, "Search captures: an amp, a pedal, a name", 360.0);
+                let r = theme::search_box(ui, &mut t.query, "Search captures: an amp, a pedal, a name", ui.available_width().min(360.0));
                 let go = r.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
                 if (theme::primary_button(ui, "Search").clicked() || go) && !t.searching {
                     act = Some(Act::Search(1));
@@ -870,6 +894,7 @@ impl App {
                 });
             }
         });
+        }
         if sort_changed {
             act = Some(Act::Search(1));
         }

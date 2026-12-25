@@ -16,6 +16,9 @@ impl App {
         if self.view == View::Tests {
             return self.tests_page(ctx);
         }
+        if self.presets_open && theme::compact(ctx) {
+            return self.compact_presets_page(ctx);
+        }
 
         self.update_banner(ctx);
         if self.storage_warning() {
@@ -27,7 +30,7 @@ impl App {
         self.catalog_card(ctx);
         self.getting_started_card(ctx);
         if !self.docs.is_empty() {
-            return self.studio_central(ctx);
+            return if theme::compact(ctx) { self.compact_studio(ctx) } else { self.studio_central(ctx) };
         }
         egui::CentralPanel::default().frame(egui::Frame::new().fill(bg()).inner_margin(egui::Margin::same(14))).show(ctx, |ui| {
             ui.vertical_centered(|ui| {

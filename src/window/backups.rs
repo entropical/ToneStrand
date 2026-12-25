@@ -262,7 +262,7 @@ impl App {
         egui::Window::new("Restore from a backup")
             .open(&mut open)
             .collapsible(false)
-            .default_width(560.0)
+            .default_width(theme::dialog_width(ctx, 560.0))
             .anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0])
             .show(ctx, |ui| {
                 if warn {

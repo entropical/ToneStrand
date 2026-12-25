@@ -180,7 +180,7 @@ Drag an effect to move it; right-click for more.",
 
     /// The preset's chain and knobs. part 1: the chain and the controllers; 2: only the
     /// selected block's panel (docked at the bottom).
-    fn editor(&mut self, ui: &mut egui::Ui, i: usize, part: u8) {
+    pub(super) fn editor(&mut self, ui: &mut egui::Ui, i: usize, part: u8) {
         if i >= self.docs.len() {
             return;
         }

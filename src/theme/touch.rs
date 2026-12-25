@@ -9,6 +9,14 @@ pub fn touch() -> bool {
     cfg!(target_os = "android") || *FORCED.get_or_init(|| std::env::var_os("TONESTRAND_TOUCH").is_some())
 }
 
+/// Whether the screen is a phone's (or as small): under 900 x 520 points. The window then uses its compact layout (one
+/// row of top bar, the pedal's presets as a page of their own, the editor as one scrolling page). A desktop window
+/// is never that small (its minimum is 960 x 600); pictures can ask for a phone's size with TONESTRAND_SIZE.
+pub fn compact(ctx: &egui::Context) -> bool {
+    let r = ctx.screen_rect();
+    r.width() < 900.0 || r.height() < 520.0
+}
+
 /// What a row inside a scrolling list senses: on touch a plain drag must reach the scroll
 /// area, so rows only click; on desktop they also drag (today's behaviour).
 pub fn list_row_sense() -> egui::Sense {

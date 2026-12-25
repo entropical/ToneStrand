@@ -296,205 +296,263 @@ impl ToneLib {
     }
 
     /// The library view. `can_send`: a pedal is connected and its IR list read.
-    pub fn ui(&mut self, ui: &mut egui::Ui, can_send: bool, opts: crate::nam::Options) -> Vec<Action> {
-        let mut actions = Vec::new();
-        let mut rescan = false;
-        ui.horizontal_top(|ui| {
-            // Folders.
-            ui.vertical(|ui| {
-                ui.set_width(230.0);
-                theme::section_help(ui, "Folders", "Real folders on your disk, inside the IR and NAM library folder (set in Settings). Drag files onto a folder to move them.");
-                ui.add_space(4.0);
-                let entries = &self.entries;
-                let count = |f: Option<&str>| match f {
-                    None => entries.len(),
-                    Some(f) => entries.iter().filter(|e| e.folder == f).count(),
-                };
-                let events = folders::pane(ui, &mut self.pane, &self.root, &self.folders, &mut self.current, &count, "Everything");
-                for ev in events {
-                    match ev {
-                        FolderEvent::Dropped(files, to) => {
-                            let dir = if to.is_empty() { self.root.clone() } else { self.root.join(&to) };
-                            for f in files {
-                                if let Err(e) = move_dropped(&f, &dir) {
-                                    self.pane.error = Some(e);
-                                }
-                            }
-                            rescan = true;
+    /// The folders: real folders in the IR and NAM library, with how many files each holds.
+    fn folders_column(&mut self, ui: &mut egui::Ui, rescan: &mut bool) {
+        theme::section_help(
+            ui,
+            "Folders",
+            "Real folders on your disk, inside the IR and NAM library folder (set in Settings). Drag files onto a folder to move them.",
+        );
+        ui.add_space(4.0);
+        let entries = &self.entries;
+        let count = |f: Option<&str>| match f {
+            None => entries.len(),
+            Some(f) => entries.iter().filter(|e| e.folder == f).count(),
+        };
+        let events = folders::pane(ui, &mut self.pane, &self.root, &self.folders, &mut self.current, &count, "Everything");
+        for ev in events {
+            match ev {
+                FolderEvent::Dropped(files, to) => {
+                    let dir = if to.is_empty() { self.root.clone() } else { self.root.join(&to) };
+                    for f in files {
+                        if let Err(e) = move_dropped(&f, &dir) {
+                            self.pane.error = Some(e);
                         }
-                        FolderEvent::Changed => rescan = true,
                     }
+                    *rescan = true;
                 }
-                ui.add_space(10.0);
-                if !cfg!(target_os = "android") && ui.small_button("Show library folder").clicked() {
-                    folders::open_in_explorer(&self.root);
-                }
+                FolderEvent::Changed => *rescan = true,
+            }
+        }
+        ui.add_space(10.0);
+        if !cfg!(target_os = "android") && ui.small_button("Show library folder").clicked() {
+            folders::open_in_explorer(&self.root);
+        }
+    }
+
+    /// The files of the folder picked: IRs and NAM captures, with converting, sending and deleting.
+    fn files_column(&mut self, ui: &mut egui::Ui, can_send: bool, opts: crate::nam::Options, actions: &mut Vec<Action>) {
+        let shown = self.shown();
+        let picked: Vec<usize> = shown.iter().copied().filter(|&i| self.selected.contains(&self.entries[i].path)).collect();
+        let unconverted: Vec<usize> = shown
+            .iter()
+            .copied()
+            .filter(|&i| {
+                let e = &self.entries[i];
+                e.kind == Kind::Nam && e.converted.is_none() && e.problem.is_none()
+            })
+            .collect();
+        ui.horizontal(|ui| {
+            let in_folder = |k: &dyn Fn(&Kind) -> bool| {
+                self.entries.iter().filter(|e| self.current.as_ref().is_none_or(|c| &e.folder == c) && k(&e.kind)).count()
+            };
+            let labels = [
+                "Both".to_owned(),
+                format!("IRs ({})", in_folder(&|k| *k == Kind::Ir)),
+                format!("NAM captures ({})", in_folder(&|k| *k != Kind::Ir)),
+            ];
+            let refs: Vec<&str> = labels.iter().map(String::as_str).collect();
+            if let Some(v) = theme::segmented(ui, &refs, self.view) {
+                self.view = v;
+                self.selected.clear();
+            }
+        });
+        ui.add_space(4.0);
+        ui.horizontal_wrapped(|ui| {
+            theme::search_box(ui, &mut self.search, "Search IRs and captures", 220.0);
+            if ui.button("Import files...").on_hover_text("Copy .wav IRs and .nam captures into the selected folder").clicked() {
+                actions.push(Action::Import);
+            }
+            let picked_nam = picked.iter().any(|&i| self.entries[i].kind == Kind::Nam);
+            let to_convert: Vec<usize> =
+                if picked_nam { picked.iter().copied().filter(|&i| self.entries[i].kind == Kind::Nam).collect() } else { unconverted };
+            let label = if picked_nam {
+                format!("Convert selected ({})", to_convert.len())
+            } else {
+                format!("Convert all not converted ({})", to_convert.len())
+            };
+            if ui
+                .add_enabled(!to_convert.is_empty(), egui::Button::new(label))
+                .on_hover_text("Write the .wav each capture needs for the NAM A2 Lite block, beside it")
+                .clicked()
+            {
+                let which: Vec<Entry> = to_convert.iter().map(|&i| self.entries[i].clone()).collect();
+                actions.extend(self.convert(&which, opts, ui.ctx()));
+            }
+            let send =
+                ui.add_enabled(can_send && !picked.is_empty(), egui::Button::new(format!("⬆ Send selected to pedal ({})", picked.len())));
+            let send = send.on_disabled_hover_text(if can_send {
+                "Select files first"
+            } else {
+                "Connect a pedal and read its IR list first (On the pedal)"
             });
-            ui.separator();
-            // Files.
-            ui.vertical(|ui| {
-                let shown = self.shown();
-                let picked: Vec<usize> = shown.iter().copied().filter(|&i| self.selected.contains(&self.entries[i].path)).collect();
-                let unconverted: Vec<usize> = shown
-                    .iter()
-                    .copied()
-                    .filter(|&i| {
-                        let e = &self.entries[i];
-                        e.kind == Kind::Nam && e.converted.is_none() && e.problem.is_none()
-                    })
-                    .collect();
-                ui.horizontal(|ui| {
-                    let in_folder = |k: &dyn Fn(&Kind) -> bool| {
-                        self.entries.iter().filter(|e| self.current.as_ref().is_none_or(|c| &e.folder == c) && k(&e.kind)).count()
-                    };
-                    let labels = [
-                        "Both".to_owned(),
-                        format!("IRs ({})", in_folder(&|k| *k == Kind::Ir)),
-                        format!("NAM captures ({})", in_folder(&|k| *k != Kind::Ir)),
-                    ];
-                    let refs: Vec<&str> = labels.iter().map(String::as_str).collect();
-                    if let Some(v) = theme::segmented(ui, &refs, self.view) {
-                        self.view = v;
-                        self.selected.clear();
-                    }
+            if send.clicked() {
+                actions.push(Action::SendToPedal(picked.iter().map(|&i| Self::send_path(&self.entries[i])).collect()));
+            }
+            if ui.add_enabled(!picked.is_empty(), egui::Button::new(RichText::new("Delete...").color(bad()))).clicked() {
+                let mut files: Vec<PathBuf> = picked.iter().map(|&i| self.entries[i].path.clone()).collect();
+                files.extend(picked.iter().filter_map(|&i| self.entries[i].converted.clone()));
+                files.extend(
+                    picked
+                        .iter()
+                        .filter(|&&i| self.entries[i].source.is_some())
+                        .map(|&i| crate::tone3000::save::sidecar_path(&self.entries[i].path)),
+                );
+                self.confirm_delete = Some(files);
+            }
+            if !picked.is_empty() && ui.button("Clear selection").clicked() {
+                self.selected.clear();
+            }
+        });
+        ui.add_space(6.0);
+        if shown.is_empty() {
+            if self.scanning {
+                return;
+            }
+            theme::card(ui, |ui| {
+                ui.vertical_centered(|ui| {
+                    ui.add_space(16.0);
+                    ui.label(RichText::new("No IRs or captures here yet").size(16.0).strong());
+                    ui.label(
+                        RichText::new("Import .wav IRs and .nam captures, or download IRs from the pedal into this library.")
+                            .color(muted()),
+                    );
+                    ui.add_space(16.0);
                 });
-                ui.add_space(4.0);
-                ui.horizontal_wrapped(|ui| {
-                    theme::search_box(ui, &mut self.search, "Search IRs and captures", 220.0);
-                    if ui.button("Import files...").on_hover_text("Copy .wav IRs and .nam captures into the selected folder").clicked() {
-                        actions.push(Action::Import);
-                    }
-                    let picked_nam = picked.iter().any(|&i| self.entries[i].kind == Kind::Nam);
-                    let to_convert: Vec<usize> =
-                        if picked_nam { picked.iter().copied().filter(|&i| self.entries[i].kind == Kind::Nam).collect() } else { unconverted };
-                    let label = if picked_nam { format!("Convert selected ({})", to_convert.len()) } else { format!("Convert all not converted ({})", to_convert.len()) };
-                    if ui.add_enabled(!to_convert.is_empty(), egui::Button::new(label)).on_hover_text("Write the .wav each capture needs for the NAM A2 Lite block, beside it").clicked() {
-                        let which: Vec<Entry> = to_convert.iter().map(|&i| self.entries[i].clone()).collect();
-                        actions.extend(self.convert(&which, opts, ui.ctx()));
-                    }
-                    let send = ui.add_enabled(can_send && !picked.is_empty(), egui::Button::new(format!("⬆ Send selected to pedal ({})", picked.len())));
-                    let send = send.on_disabled_hover_text(if can_send { "Select files first" } else { "Connect a pedal and read its IR list first (On the pedal)" });
-                    if send.clicked() {
-                        actions.push(Action::SendToPedal(picked.iter().map(|&i| Self::send_path(&self.entries[i])).collect()));
-                    }
-                    if ui.add_enabled(!picked.is_empty(), egui::Button::new(RichText::new("Delete...").color(bad()))).clicked() {
-                        let mut files: Vec<PathBuf> = picked.iter().map(|&i| self.entries[i].path.clone()).collect();
-                        files.extend(picked.iter().filter_map(|&i| self.entries[i].converted.clone()));
-                        files.extend(picked.iter().filter(|&&i| self.entries[i].source.is_some()).map(|&i| crate::tone3000::save::sidecar_path(&self.entries[i].path)));
-                        self.confirm_delete = Some(files);
-                    }
-                    if !picked.is_empty() && ui.button("Clear selection").clicked() {
-                        self.selected.clear();
-                    }
-                });
-                ui.add_space(6.0);
-                if shown.is_empty() {
-                    if self.scanning {
-                        return;
-                    }
-                    theme::card(ui, |ui| {
-                        ui.vertical_centered(|ui| {
-                            ui.add_space(16.0);
-                            ui.label(RichText::new("No IRs or captures here yet").size(16.0).strong());
-                            ui.label(RichText::new("Import .wav IRs and .nam captures, or download IRs from the pedal into this library.").color(muted()));
-                            ui.add_space(16.0);
-                        });
-                    });
-                    return;
-                }
-                let multi = ui.input(|i| i.modifiers.ctrl || i.modifiers.command || i.modifiers.shift);
-                egui::ScrollArea::vertical().id_salt("tonelib").auto_shrink([false, false]).drag_to_scroll(!theme::carrying(ui.ctx())).show(ui, |ui| {
-                    for &i in &shown {
-                        let e = &self.entries[i];
-                        let on = self.selected.contains(&e.path);
-                        let r = egui::Frame::new()
-                            .fill(if on { accent().linear_multiply(0.18) } else { card_bg() })
-                            .corner_radius(egui::CornerRadius::same(6))
-                            .inner_margin(egui::Margin::symmetric(10, 6))
-                            .show(ui, |ui| {
-                                ui.set_width(ui.available_width());
-                                ui.horizontal(|ui| {
-                                    match e.kind {
-                                        Kind::Ir => theme::pill(ui, "IR", blue()),
-                                        Kind::Nam => theme::pill(ui, "NAM", pink()),
-                                        Kind::NamWav => theme::pill(ui, "NAM .wav", pink()),
-                                    }
-                                    ui.label(RichText::new(&e.name).strong());
-                                    if self.current.is_none() && !e.folder.is_empty() {
-                                        ui.label(RichText::new(&e.folder).small().color(accent()));
-                                    }
-                                    if let Some(src) = &e.source {
-                                        let who = if src.creator.is_empty() { "TONE3000".to_owned() } else { format!("TONE3000 · {}", src.creator) };
-                                        let text = if src.license.is_empty() { who } else { format!("{who} · {}", src.license) };
-                                        ui.label(RichText::new(text).small().color(muted()));
-                                    }
-                                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| match (&e.kind, &e.converted, &e.problem) {
+            });
+            return;
+        }
+        let multi = ui.input(|i| i.modifiers.ctrl || i.modifiers.command || i.modifiers.shift);
+        egui::ScrollArea::vertical().id_salt("tonelib").auto_shrink([false, false]).drag_to_scroll(!theme::carrying(ui.ctx())).show(
+            ui,
+            |ui| {
+                for &i in &shown {
+                    let e = &self.entries[i];
+                    let on = self.selected.contains(&e.path);
+                    let r = egui::Frame::new()
+                        .fill(if on { accent().linear_multiply(0.18) } else { card_bg() })
+                        .corner_radius(egui::CornerRadius::same(6))
+                        .inner_margin(egui::Margin::symmetric(10, 6))
+                        .show(ui, |ui| {
+                            ui.set_width(ui.available_width());
+                            ui.horizontal(|ui| {
+                                match e.kind {
+                                    Kind::Ir => theme::pill(ui, "IR", blue()),
+                                    Kind::Nam => theme::pill(ui, "NAM", pink()),
+                                    Kind::NamWav => theme::pill(ui, "NAM .wav", pink()),
+                                }
+                                ui.label(RichText::new(&e.name).strong());
+                                if self.current.is_none() && !e.folder.is_empty() {
+                                    ui.label(RichText::new(&e.folder).small().color(accent()));
+                                }
+                                if let Some(src) = &e.source {
+                                    let who =
+                                        if src.creator.is_empty() { "TONE3000".to_owned() } else { format!("TONE3000 · {}", src.creator) };
+                                    let text = if src.license.is_empty() { who } else { format!("{who} · {}", src.license) };
+                                    ui.label(RichText::new(text).small().color(muted()));
+                                }
+                                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                                    match (&e.kind, &e.converted, &e.problem) {
                                         (Kind::Nam, _, Some(p)) => {
                                             theme::help(ui, p);
                                             theme::pill(ui, "can't convert", bad());
                                         }
                                         (Kind::Nam, Some(c), _) => {
                                             theme::pill(ui, "✔ converted", good());
-                                            ui.label(RichText::new(c.file_name().and_then(|s| s.to_str()).unwrap_or("")).small().color(muted()));
+                                            ui.label(
+                                                RichText::new(c.file_name().and_then(|s| s.to_str()).unwrap_or("")).small().color(muted()),
+                                            );
                                         }
                                         (Kind::Nam, None, None) => theme::pill(ui, "not converted", orange()),
                                         (Kind::NamWav, ..) => {
                                             ui.label(RichText::new("converted capture (its .nam isn't here)").small().color(muted()));
                                         }
                                         _ => {}
-                                    });
+                                    }
                                 });
-                            })
-                            .response
-                            .interact(theme::list_row_sense());
-                        theme::row_payload(&r, vec![e.path.clone()]);
-                        if r.clicked() {
-                            if multi {
-                                if !self.selected.remove(&e.path) {
-                                    self.selected.insert(e.path.clone());
-                                }
-                            } else if on && self.selected.len() == 1 {
-                                self.selected.clear();
-                            } else {
-                                self.selected.clear();
+                            });
+                        })
+                        .response
+                        .interact(theme::list_row_sense());
+                    theme::row_payload(&r, vec![e.path.clone()]);
+                    if r.clicked() {
+                        if multi {
+                            if !self.selected.remove(&e.path) {
                                 self.selected.insert(e.path.clone());
                             }
-                        }
-                        let mut convert_this = false;
-                        theme::row_menu(&r, |ui| {
-                            if !cfg!(target_os = "android") && ui.button("Show in Explorer").clicked() {
-                                folders::open_in_explorer(e.path.parent().unwrap_or(&self.root));
-                                ui.close_menu();
-                            }
-                            if let Some(src) = e.source.as_ref().filter(|s| !s.tone_url.is_empty()) {
-                                if ui.button("Open on TONE3000").clicked() {
-                                    ui.ctx().open_url(egui::OpenUrl::new_tab(&src.tone_url));
-                                    ui.close_menu();
-                                }
-                            }
-                            if e.kind == Kind::Nam && e.problem.is_none() && ui.button(if e.converted.is_some() { "Convert again" } else { "Convert" }).clicked() {
-                                convert_this = true;
-                                ui.close_menu();
-                            }
-                        });
-                        if convert_this {
-                            let one = e.clone();
-                            actions.extend(self.convert(&[one], opts, ui.ctx()));
-                        }
-                        ui.add_space(3.0);
-                    }
-                    ui.add_space(4.0);
-                    theme::help(
-                        ui,
-                        if theme::touch() {
-                            "Tap to select, press and hold for more, press, hold and move onto a folder to move."
+                        } else if on && self.selected.len() == 1 {
+                            self.selected.clear();
                         } else {
-                            "Click to select, Ctrl+click for several, drag onto a folder to move."
-                        },
-                    );
+                            self.selected.clear();
+                            self.selected.insert(e.path.clone());
+                        }
+                    }
+                    let mut convert_this = false;
+                    theme::row_menu(&r, |ui| {
+                        if !cfg!(target_os = "android") && ui.button("Show in Explorer").clicked() {
+                            folders::open_in_explorer(e.path.parent().unwrap_or(&self.root));
+                            ui.close_menu();
+                        }
+                        if let Some(src) = e.source.as_ref().filter(|s| !s.tone_url.is_empty()) {
+                            if ui.button("Open on TONE3000").clicked() {
+                                ui.ctx().open_url(egui::OpenUrl::new_tab(&src.tone_url));
+                                ui.close_menu();
+                            }
+                        }
+                        if e.kind == Kind::Nam
+                            && e.problem.is_none()
+                            && ui.button(if e.converted.is_some() { "Convert again" } else { "Convert" }).clicked()
+                        {
+                            convert_this = true;
+                            ui.close_menu();
+                        }
+                    });
+                    if convert_this {
+                        let one = e.clone();
+                        actions.extend(self.convert(&[one], opts, ui.ctx()));
+                    }
+                    ui.add_space(3.0);
+                }
+                ui.add_space(4.0);
+                theme::help(
+                    ui,
+                    if theme::touch() {
+                        "Tap to select, press and hold for more, press, hold and move onto a folder to move."
+                    } else {
+                        "Click to select, Ctrl+click for several, drag onto a folder to move."
+                    },
+                );
+            },
+        );
+    }
+
+    pub fn ui(&mut self, ui: &mut egui::Ui, can_send: bool, opts: crate::nam::Options) -> Vec<Action> {
+        let mut actions = Vec::new();
+        let mut rescan = false;
+        if theme::compact(ui.ctx()) {
+            // A phone: the folders fold away above the files instead of taking a column.
+            let open = match self.current.as_deref() {
+                None => "Everything".to_owned(),
+                Some("") => "Top folder".to_owned(),
+                Some(f) => f.to_owned(),
+            };
+            egui::CollapsingHeader::new(format!("Folders: {open}"))
+                .id_salt("tonelib-folders")
+                .show(ui, |ui| self.folders_column(ui, &mut rescan));
+            ui.separator();
+            self.files_column(ui, can_send, opts, &mut actions);
+        } else {
+            ui.horizontal_top(|ui| {
+                // Folders.
+                ui.vertical(|ui| {
+                    ui.set_width(230.0);
+                    self.folders_column(ui, &mut rescan);
                 });
+                ui.separator();
+                // Files.
+                ui.vertical(|ui| self.files_column(ui, can_send, opts, &mut actions));
             });
-        });
+        }
         // Deleting files, after asking.
         if let Some(files) = self.confirm_delete.clone() {
             let mut result = None;

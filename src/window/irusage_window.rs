@@ -55,7 +55,7 @@ impl App {
         egui::Window::new("IR slots in use")
             .open(&mut open)
             .collapsible(false)
-            .default_width(520.0)
+            .default_width(theme::dialog_width(ctx, 520.0))
             .anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0])
             .show(ctx, |ui| {
                 ui.horizontal(|ui| {

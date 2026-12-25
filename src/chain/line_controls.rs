@@ -3,7 +3,7 @@
 use eframe::egui::{self, CornerRadius, Pos2, Rect, Stroke, Vec2};
 
 use super::geometry::{col_x, Geom};
-use super::{bh, bw, Chain, DragCell, Hit, Selected, GAP, IO_W};
+use super::{bh, bw, gap, io_w, Chain, DragCell, Hit, Selected};
 use crate::theme::*;
 
 impl Chain<'_> {
@@ -13,8 +13,8 @@ impl Chain<'_> {
         let Geom { cols, separate, total_cols, left, main_y, .. } = *g;
         if self.can_add {
             for c in 0..=cols {
-                let x = if c == cols && cols < total_cols { col_x(left, cols) - GAP / 2.0 } else { col_x(left, c) - GAP / 2.0 };
-                let rect = Rect::from_center_size(Pos2::new(x, main_y), Vec2::new(GAP + 10.0, 26.0));
+                let x = if c == cols && cols < total_cols { col_x(left, cols) - gap() / 2.0 } else { col_x(left, c) - gap() / 2.0 };
+                let rect = Rect::from_center_size(Pos2::new(x, main_y), Vec2::new(gap() + 10.0, 26.0));
                 let pid = ui.id().with((self.id, "gap", c));
                 let r = ui.interact(rect, pid.with("hit"), egui::Sense::click());
                 let open = ui.memory(|m| m.is_popup_open(pid));
@@ -77,7 +77,7 @@ impl Chain<'_> {
             && self.can_extend_lower
             && (self.can_add_lower || egui::DragAndDrop::has_payload_of_type::<DragCell>(ui.ctx()))
         {
-            let ex_x = if lower_end < total_cols { col_x(left, lower_end) + bw() / 2.0 } else { col_x(left, lower_end) + IO_W / 2.0 };
+            let ex_x = if lower_end < total_cols { col_x(left, lower_end) + bw() / 2.0 } else { col_x(left, lower_end) + io_w() / 2.0 };
             let rect = Rect::from_center_size(Pos2::new(ex_x, low_y), Vec2::new(46.0, bh() - 16.0));
             let r = ui.interact(rect, ui.id().with((self.id, "extend")), egui::Sense::click());
             let col = if r.hovered() || r.dnd_hover_payload::<DragCell>().is_some() { accent() } else { crate::theme::line() };
@@ -124,7 +124,7 @@ impl Chain<'_> {
                         let range = if is_split { 0..=cols.saturating_sub(1) } else { self.split..=cols };
                         let x_of = |col: usize| {
                             let vcol = if !is_split && col >= cols { total_cols } else { col };
-                            col_x(left, vcol) - GAP / 2.0
+                            col_x(left, vcol) - gap() / 2.0
                         };
                         if let Some(best) = range.min_by(|&a, &b| (x_of(a) - pos.x).abs().total_cmp(&(x_of(b) - pos.x).abs())) {
                             let target_c = Pos2::new(x_of(best), main_y);

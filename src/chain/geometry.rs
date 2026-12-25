@@ -2,13 +2,13 @@
 
 use eframe::egui::{self, Pos2, Rect, Stroke, Vec2};
 
-use super::terminals::TERMINAL_R;
-use super::{bh, bw, Chain, BW, GAP, IO_W, ROW_GAP};
+use super::terminals::terminal_r;
+use super::{bh, bw, gap, io_w, row_gap, Chain, BW};
 use crate::theme::*;
 
 pub(super) fn col_x(left: f32, col: usize) -> f32 {
     // Positions start one gap to the right of the IN box.
-    left + IO_W + GAP + col as f32 * (bw() + GAP)
+    left + io_w() + gap() + col as f32 * (bw() + gap())
 }
 
 /// Where everything of one diagram sits: the lanes' columns and rows, and the lines that join them.
@@ -54,36 +54,38 @@ impl Chain<'_> {
         let rows = if self.lower.is_some() { 2 } else { 1 };
         // Blocks share the visible width (inside a sideways scroll area, the clip is what's seen).
         let view = self.width;
-        let fit = (view - 8.0 - 2.0 * IO_W - (total_cols as f32 + 1.0) * GAP) / total_cols.max(1) as f32;
-        BW.with(|c| c.set(fit.clamp(86.0, 170.0)));
-        let width = 2.0 * IO_W + (total_cols as f32 + 1.0) * GAP + total_cols as f32 * bw();
-        let height = rows as f32 * bh() + (rows - 1) as f32 * ROW_GAP + 8.0;
+        let fit = (view - 8.0 - 2.0 * io_w() - (total_cols as f32 + 1.0) * gap()) / total_cols.max(1) as f32;
+        // On a phone the blocks may be narrower, so that a whole path fits a phone held sideways.
+        let narrowest = if crate::theme::compact(ui.ctx()) { 62.0 } else { 86.0 };
+        BW.with(|c| c.set(fit.clamp(narrowest, 170.0)));
+        let width = 2.0 * io_w() + (total_cols as f32 + 1.0) * gap() + total_cols as f32 * bw();
+        let height = rows as f32 * bh() + (rows - 1) as f32 * row_gap() + 8.0;
         let (area, _) = ui.allocate_exact_size(Vec2::new(width, height), egui::Sense::hover());
         let left = area.left();
         let top = area.top() + 4.0;
         let main_y = top + bh() / 2.0;
-        let low_y = top + bh() + ROW_GAP + bh() / 2.0;
+        let low_y = top + bh() + row_gap() + bh() / 2.0;
         let mid_y = (main_y + low_y) / 2.0;
         let line = Stroke::new(2.0_f32, muted());
-        let in_rect = Rect::from_min_size(Pos2::new(left, top), Vec2::new(IO_W, bh()));
-        let out_rect = Rect::from_min_size(Pos2::new(col_x(left, total_cols), top), Vec2::new(IO_W, bh()));
+        let in_rect = Rect::from_min_size(Pos2::new(left, top), Vec2::new(io_w(), bh()));
+        let out_rect = Rect::from_min_size(Pos2::new(col_x(left, total_cols), top), Vec2::new(io_w(), bh()));
 
         // The lower lane and its connections.
         let merge_visual_col = if self.merge >= cols { total_cols } else { self.merge };
         // (A merge right on the split is drawn splayed so the two lines don't overlap; with no merge
         // there is nothing to splay, and the lane would step sideways for no reason.)
         let splay = if merge_visual_col == self.split && !separate { 5.0 } else { 0.0 };
-        let lx_start = col_x(left, self.split) - GAP / 2.0;
-        let lx_end = col_x(left, lower_end) - GAP / 2.0;
+        let lx_start = col_x(left, self.split) - gap() / 2.0;
+        let lx_end = col_x(left, lower_end) - gap() / 2.0;
         let sx = lx_start - splay;
-        let mx = col_x(left, merge_visual_col) - GAP / 2.0 + splay;
+        let mx = col_x(left, merge_visual_col) - gap() / 2.0 + splay;
         Geom { cols, lower_end, separate, total_cols, area, left, main_y, low_y, mid_y, line, in_rect, out_rect, lx_start, lx_end, sx, mx }
     }
 
     /// The main line, and the lower lane's lines up to the split and the merge.
     pub(super) fn draw_lines(&self, p: &egui::Painter, g: &Geom) {
         let Geom { separate, main_y, low_y, mid_y, line, in_rect, out_rect, lx_start, lx_end, sx, mx, .. } = *g;
-        let (line_from, line_to) = (in_rect.center().x + TERMINAL_R, out_rect.center().x - TERMINAL_R);
+        let (line_from, line_to) = (in_rect.center().x + terminal_r(), out_rect.center().x - terminal_r());
         p.line_segment([Pos2::new(line_from, main_y), Pos2::new(line_to, main_y)], line);
         if self.lower.is_some() {
             if (sx - lx_start).abs() < 1.0 {
@@ -95,7 +97,7 @@ impl Chain<'_> {
             }
             if separate {
                 // No merge: lane B ends in its own OUT, not back on lane A.
-                p.line_segment([Pos2::new(lx_start, low_y), Pos2::new(out_rect.center().x - TERMINAL_R, low_y)], line);
+                p.line_segment([Pos2::new(lx_start, low_y), Pos2::new(out_rect.center().x - terminal_r(), low_y)], line);
             } else if lx_end <= mx + 1.0 {
                 p.line_segment([Pos2::new(lx_start, low_y), Pos2::new(mx, low_y)], line);
                 p.line_segment([Pos2::new(mx, low_y), Pos2::new(mx, main_y)], line);

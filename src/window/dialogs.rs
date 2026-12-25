@@ -14,7 +14,7 @@ impl App {
                 .resizable(false)
                 .anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0])
                 .show(ctx, |ui| {
-                    ui.set_max_width(520.0);
+                    ui.set_max_width(theme::dialog_width(ui.ctx(), 520.0));
                     ui.label(RichText::new(&title).size(17.0).strong().color(if refusal { bad() } else { ink() }));
                     ui.add_space(6.0);
                     for l in &lines {

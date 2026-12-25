@@ -95,7 +95,7 @@ impl App {
             .resizable(false)
             .anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0])
             .show(ctx, |ui| {
-                ui.set_min_width(560.0);
+                ui.set_min_width(theme::dialog_width(ui.ctx(), 560.0));
                 ui.label(RichText::new("Pick the slot each file goes into.").color(muted()));
                 ui.add_space(6.0);
                 let slots: Vec<i64> = plan.rows.iter().map(|r| r.slot).collect();
@@ -202,8 +202,8 @@ impl App {
         egui::CentralPanel::default()
             .frame(egui::Frame::new().fill(bg()).inner_margin(egui::Margin::same(18)))
             .show(ctx, |ui| {
-                ui.horizontal(|ui| {
-                    let pick = theme::segmented(ui, &["On the pedal", "On this computer", "TONE3000"], 0);
+                ui.horizontal_wrapped(|ui| {
+                    let pick = theme::segmented(ui, ir_tabs(ui.ctx()), 0);
                     if pick.is_some_and(|i| i >= 1) {
                         self.irs_local = true;
                         self.t3k.page_open = pick == Some(2);
@@ -214,7 +214,7 @@ impl App {
                         }
                     }
                     ui.add_space(8.0);
-                    ui.label(RichText::new("Pedal IRs").size(24.0).strong());
+                    ui.add(egui::Label::new(RichText::new("Pedal IRs").size(24.0).strong()).extend());
                     theme::help(
                         ui,
                         "The pedal's 128 User IR slots. Send .wav impulse responses (any rate or depth; they're made 48 kHz mono, 2,048 samples), \
@@ -463,14 +463,14 @@ impl App {
         let actions = egui::CentralPanel::default()
             .frame(egui::Frame::new().fill(bg()).inner_margin(egui::Margin::same(18)))
             .show(ctx, |ui| {
-                ui.horizontal(|ui| {
-                    match theme::segmented(ui, &["On the pedal", "On this computer", "TONE3000"], 1) {
+                ui.horizontal_wrapped(|ui| {
+                    match theme::segmented(ui, ir_tabs(ui.ctx()), 1) {
                         Some(0) => back = true,
                         Some(2) => get_captures = true,
                         _ => {}
                     }
                     ui.add_space(8.0);
-                    ui.label(RichText::new("IR and NAM library").size(24.0).strong());
+                    ui.add(egui::Label::new(RichText::new("IR and NAM library").size(24.0).strong()).extend());
                     theme::help(
                         ui,
                         "IRs (.wav) and NAM captures (.nam) kept on this computer, in real folders. Each capture shows whether it has been converted \
@@ -510,5 +510,14 @@ impl App {
                 self.send(Cmd::ListIrs);
             }
         }
+    }
+}
+
+/// The IR page's three tabs; shorter words on a phone, where the long ones don't fit.
+pub(super) fn ir_tabs(ctx: &egui::Context) -> &'static [&'static str] {
+    if theme::compact(ctx) {
+        &["Pedal", "Library", "TONE3000"]
+    } else {
+        &["On the pedal", "On this computer", "TONE3000"]
     }
 }

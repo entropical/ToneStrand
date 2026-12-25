@@ -3,20 +3,27 @@
 use eframe::egui::{self, Pos2, Rect, Stroke, Vec2};
 
 use super::geometry::Geom;
-use super::{bh, Chain, Ends, Hit, Selected, IO_W};
+use super::{bh, Chain, Ends, Hit, Selected};
 use crate::theme::*;
 
 /// Radius of the round IN / OUT terminals.
-pub(super) const TERMINAL_R: f32 = 21.0;
+/// The IN/OUT circles' radius (smaller on a phone).
+pub(super) fn terminal_r() -> f32 {
+    if super::compact_chain() {
+        17.0
+    } else {
+        21.0
+    }
+}
 
 fn io_box(ui: &egui::Ui, rect: Rect, text: &str, selected: bool, hovered: bool) {
     let p = ui.painter();
     // A small round terminal; click it for the input or output settings.
     let c = rect.center();
-    p.circle_filled(c, TERMINAL_R, if hovered { card_hi() } else { panel() });
+    p.circle_filled(c, terminal_r(), if hovered { card_hi() } else { panel() });
     p.circle_stroke(
         c,
-        TERMINAL_R,
+        terminal_r(),
         Stroke::new(if selected { 2.0_f32 } else { 1.0_f32 }, if selected { accent() } else { crate::theme::line() }),
     );
     p.text(c, egui::Align2::CENTER_CENTER, text, egui::FontId::monospace(11.5), if hovered || selected { ink() } else { muted() });
@@ -26,7 +33,7 @@ fn io_box(ui: &egui::Ui, rect: Rect, text: &str, selected: bool, hovered: bool) 
 fn terminal_caption(ui: &egui::Ui, centre: Pos2, text: &str) {
     if !text.is_empty() {
         ui.painter().text(
-            centre + Vec2::new(0.0, TERMINAL_R + 3.0),
+            centre + Vec2::new(0.0, terminal_r() + 3.0),
             egui::Align2::CENTER_TOP,
             text,
             egui::FontId::proportional(10.5),
@@ -41,10 +48,10 @@ fn terminal_caption(ui: &egui::Ui, centre: Pos2, text: &str) {
 /// draws this after both, from the `Ends` each returned.
 pub fn draw_feed(painter: &egui::Painter, from: Pos2, bottom: f32, to: Pos2) {
     let line = Stroke::new(2.0_f32, muted());
-    let xr = from.x + TERMINAL_R + 5.0;
+    let xr = from.x + terminal_r() + 5.0;
     let y_run = bottom + 3.0;
-    let tip = Pos2::new(to.x, to.y - TERMINAL_R - 1.0);
-    painter.line_segment([Pos2::new(from.x + TERMINAL_R, from.y), Pos2::new(xr, from.y)], line);
+    let tip = Pos2::new(to.x, to.y - terminal_r() - 1.0);
+    painter.line_segment([Pos2::new(from.x + terminal_r(), from.y), Pos2::new(xr, from.y)], line);
     painter.line_segment([Pos2::new(xr, from.y), Pos2::new(xr, y_run)], line);
     painter.line_segment([Pos2::new(xr, y_run), Pos2::new(to.x, y_run)], line);
     painter.line_segment([Pos2::new(to.x, y_run), Pos2::new(to.x, tip.y - 6.0)], line);
@@ -58,7 +65,7 @@ pub fn draw_feed(painter: &egui::Painter, from: Pos2, bottom: f32, to: Pos2) {
 
 /// How far to the left of path 2's diagram its "PATH 2" title must start so the line coming down
 /// into its IN (`draw_feed`) doesn't cross it.
-pub const FED_TITLE_INDENT: f32 = IO_W + 4.0;
+pub const FED_TITLE_INDENT: f32 = 56.0 + 4.0;
 
 impl Chain<'_> {
     /// The round IN and OUT terminals (and lane B's own OUT), and where they were drawn.

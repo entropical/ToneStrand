@@ -82,14 +82,16 @@ fn draw_studio_block(ui: &egui::Ui, rect: Rect, look: StudioBlock) {
     };
     p.rect_stroke(rect, r, stroke, egui::StrokeKind::Inside);
     // The icon tile, and the effect type (or the capture a NAM block plays) beside it.
-    let icon = Rect::from_min_size(rect.left_top() + Vec2::new(9.0, 9.0), Vec2::splat(34.0));
+    // A smaller icon in the shorter boxes a phone gets, so the name below stays clear of it.
+    let icon_size = if super::compact_chain() { 26.0 } else { 34.0 };
+    let icon = Rect::from_min_size(rect.left_top() + Vec2::new(9.0, 9.0), Vec2::splat(icon_size));
     let mut text_x = 9.0;
     let tint = if on { Color32::WHITE } else { Color32::from_white_alpha(90) };
     let base = if crate::icons::is_amp_cab(category) { "Amp" } else { category };
     if crate::icons::for_model(ui.ctx(), base, symbol, title).is_some() {
         p.rect_filled(icon.expand(1.5), CornerRadius::same(9), Color32::from_black_alpha(if on { 90 } else { 40 }));
         crate::icons::paint_model(p, ui.ctx(), icon, category, symbol, title, tint);
-        text_x = 50.0;
+        text_x = icon_size + 16.0;
     }
     let side_w = (rect.width() - text_x - 22.0).max(20.0);
     let small = |s: &str, col: Color32, y: f32| {
@@ -120,7 +122,7 @@ fn draw_studio_block(ui: &egui::Ui, rect: Rect, look: StudioBlock) {
             let mut job = egui::text::LayoutJob::simple(d.to_owned(), egui::FontId::proportional(10.5), pink, rect.width() - 18.0);
             job.wrap.max_rows = 1;
             let g = p.layout_job(job);
-            p.galley(rect.left_top() + Vec2::new(9.0, 46.0), g, pink);
+            p.galley(rect.left_top() + Vec2::new(9.0, icon_size + 12.0), g, pink);
         }
         (None, false) => {}
     }
@@ -275,7 +277,10 @@ pub(super) fn fit_name(
     max_size: f32,
 ) -> (std::sync::Arc<egui::Galley>, f32) {
     let mut last = None;
-    for (size, extra) in NAME_SIZES.into_iter().filter(|(s, _)| *s <= max_size) {
+    // A phone's shorter boxes have no room for a third line (it would run into the icon): two lines, and one size smaller.
+    let compact = super::compact_chain();
+    let sizes = NAME_SIZES.into_iter().map(|(s, extra)| (s, if compact { 0 } else { extra })).chain(compact.then_some((9.5, 0)));
+    for (size, extra) in sizes.filter(|(s, _)| *s <= max_size) {
         let mut job = egui::text::LayoutJob::simple(title.to_owned(), egui::FontId::proportional(size), colour, width);
         job.wrap.max_rows = rows + if rows == 2 { extra } else { 0 };
         job.wrap.break_anywhere = false;

@@ -209,6 +209,8 @@ pub struct App {
     pub(super) storage_epoch: u64,
     /// Android: the shared folder last used (its backups stay listed on the private library).
     pub(super) last_shared: Option<PathBuf>,
+    /// Compact layout (a phone): the pedal's preset list is shown in place of the editor.
+    pub(super) presets_open: bool,
 }
 
 /// The hidden Tests page (Ctrl+Shift+T).

@@ -68,7 +68,7 @@ impl App {
         egui::Window::new(format!("What's new in {}", r.version))
             .open(&mut open)
             .collapsible(false)
-            .default_width(520.0)
+            .default_width(theme::dialog_width(ctx, 520.0))
             .anchor(egui::Align2::CENTER_CENTER, Vec2::ZERO)
             .show(ctx, |ui| {
                 egui::ScrollArea::vertical().max_height(360.0).show(ui, |ui| {

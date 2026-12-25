@@ -80,7 +80,7 @@ impl App {
         egui::Window::new("Compare two presets")
             .open(&mut open)
             .collapsible(false)
-            .default_width(600.0)
+            .default_width(theme::dialog_width(ctx, 600.0))
             .anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0])
             .show(ctx, |ui| {
                 if let Some(m) = theme::segmented(ui, &["Two presets", "Two snapshots"], st.mode) {

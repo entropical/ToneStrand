@@ -78,6 +78,17 @@ pub fn section_help(ui: &mut egui::Ui, title: &str, text: &str) {
 
 /// A row of page tabs drawn as one rounded segmented control. Returns the clicked index.
 pub fn segmented(ui: &mut egui::Ui, labels: &[&str], current: usize) -> Option<usize> {
+    // In a wrapping row a frame can't be measured before it is placed, so it would run past the edge instead of starting a
+    // new row (and widen the whole page): measure it here.
+    let pad = ui.spacing().button_padding.x * 2.0;
+    let font = egui::FontId::proportional(14.5);
+    let need: f32 = labels
+        .iter()
+        .map(|l| (ui.fonts(|f| f.layout_no_wrap((*l).to_owned(), font.clone(), Color32::WHITE).size().x) + pad).max(78.0))
+        .sum::<f32>()
+        + 2.0 * labels.len().saturating_sub(1) as f32
+        + 8.0;
+    wrap_unless_fits(ui, need);
     let mut clicked = None;
     egui::Frame::new()
         .fill(panel())
@@ -102,6 +113,30 @@ pub fn segmented(ui: &mut egui::Ui, labels: &[&str], current: usize) -> Option<u
             });
         });
     clicked
+}
+
+/// A dialog's width: `want`, or the screen's width less a margin when the screen is narrower (a phone).
+pub fn dialog_width(ctx: &egui::Context, want: f32) -> f32 {
+    want.min(ctx.screen_rect().width() - 24.0)
+}
+
+/// In a wrapping row (`horizontal_wrapped`), start a new row when `need` points don't fit in what is left of this one.
+/// Widgets with a frame need this: the row can't know their size before they are placed.
+pub fn wrap_unless_fits(ui: &mut egui::Ui, need: f32) {
+    let wrapping = ui.layout().main_wrap && ui.layout().is_horizontal() && !ui.layout().prefer_right_to_left();
+    if wrapping && need > room_left(ui) && ui.cursor().min.x > ui.max_rect().min.x + 1.0 {
+        ui.end_row();
+    }
+}
+
+/// The width left for the next widget. In a wrapping row `available_width` is the whole row's width, so there it is what
+/// is left of this row, up to the right edge.
+pub fn room_left(ui: &egui::Ui) -> f32 {
+    if ui.layout().main_wrap && ui.layout().is_horizontal() && !ui.layout().prefer_right_to_left() {
+        ui.max_rect().right() - ui.cursor().min.x
+    } else {
+        ui.available_width()
+    }
 }
 
 /// A rounded coloured tag.
@@ -129,6 +164,11 @@ pub fn primary_button(ui: &mut egui::Ui, text: &str) -> egui::Response {
 
 /// A one-line search box with a visible frame (egui's own frame vanishes on this background).
 pub fn search_box(ui: &mut egui::Ui, text: &mut String, hint: &str, width: f32) -> egui::Response {
+    // Squeezed at the end of a wrapping row: start the next row rather than shrink to nothing.
+    wrap_unless_fits(ui, width.min(160.0) + 18.0);
+    // The frame adds 16 points of margin and 2 of border around the text: never more than the room left (a phone), as
+    // anything wider makes the whole page wider than the screen.
+    let width = width.min(room_left(ui) - 18.0).max(40.0);
     egui::Frame::new()
         .fill(bg())
         .stroke(Stroke::new(1.0_f32, line()))
@@ -144,4 +184,56 @@ pub fn folder_icon(ui: &mut egui::Ui, colour: Color32) {
     let p = ui.painter();
     p.rect_filled(egui::Rect::from_min_size(rect.min, egui::vec2(6.0, 4.0)), CornerRadius::same(1), colour);
     p.rect_filled(egui::Rect::from_min_max(rect.min + egui::vec2(0.0, 2.0), rect.max), CornerRadius::same(2), colour);
+}
+
+#[cfg(test)]
+mod wrap_tests {
+    use super::*;
+
+    /// Lay out one frame of a window `width` points wide; what `add` returns.
+    fn frame<R>(width: f32, add: impl FnOnce(&mut egui::Ui) -> R) -> R {
+        let ctx = egui::Context::default();
+        let raw = egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(width, 600.0))),
+            ..Default::default()
+        };
+        let mut add = Some(add);
+        let mut out = None;
+        let _ = ctx.run(raw, |ctx| {
+            egui::CentralPanel::default().show(ctx, |ui| {
+                if let Some(f) = add.take() {
+                    out = Some(f(ui));
+                }
+            });
+        });
+        out.expect("the frame ran")
+    }
+
+    #[test]
+    fn a_segmented_control_that_does_not_fit_starts_a_new_row_instead_of_running_past_the_edge() {
+        // The button and the two tabs together are wider than the window: the tabs go under the button.
+        let (first, right) = frame(320.0, |ui| {
+            ui.horizontal_wrapped(|ui| {
+                let first = ui.button("A fairly wide button here").rect;
+                segmented(ui, &["Grid", "List"], 0);
+                (first, ui.min_rect().right())
+            })
+            .inner
+        });
+        assert!(right <= 320.0, "nothing runs past the window's edge ({right})");
+        assert!(first.right() < 320.0);
+    }
+
+    #[test]
+    fn a_search_box_never_asks_for_more_than_the_room_left() {
+        let right = frame(300.0, |ui| {
+            ui.horizontal_wrapped(|ui| {
+                let mut text = String::new();
+                search_box(ui, &mut text, "Search", 1000.0);
+                ui.min_rect().right()
+            })
+            .inner
+        });
+        assert!(right <= 300.0, "the box fits the window ({right})");
+    }
 }

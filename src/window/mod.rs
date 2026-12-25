@@ -23,6 +23,7 @@ use std::sync::Arc;
 mod backups;
 mod bars;
 mod cards;
+mod compact;
 mod compare_window;
 mod connection;
 mod dialogs;

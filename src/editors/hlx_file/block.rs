@@ -97,16 +97,33 @@ pub(super) fn block_panel(
         let mic_cab =
             side && cab_sym.as_deref().is_some_and(|m| super::super::mic_pad::hlx_has_pad(cat.and_then(|c| c.info_for_hlx(m, false))));
         let layout = BlockLayout { focus, pad_id, pad, left_w, body_h, paired, cab_sym: cab_sym.as_deref(), mic_main, mic_cab };
-        ui.horizontal_top(|ui| {
-            ui.set_min_height(total_h);
-            if side || focus.is_some() {
-                ui.vertical(|ui| side_column(ui, json, &b, dirty, &layout, view));
-                ui.add_space(10.0);
-                let (r, _) = ui.allocate_exact_size(Vec2::new(1.0, total_h), egui::Sense::hover());
-                ui.painter().rect_filled(r, CornerRadius::ZERO, line());
-                ui.add_space(10.0);
+        // Too narrow for the settings beside the Focus pad (a phone): the pad on top, the settings under it, full width
+        // (the cab's photo is left out: it would sit far from the cab's knobs).
+        let stack = focus.is_some() && full - left_w - 21.0 < super::STACK_BELOW;
+        let side_layout = if stack { BlockLayout { paired: false, ..layout } } else { layout };
+        let direction = if stack { egui::Layout::top_down(egui::Align::Min) } else { egui::Layout::left_to_right(egui::Align::Min) };
+        ui.with_layout(direction, |ui| {
+            if !stack {
+                ui.set_min_height(total_h);
             }
-            let rest = if side || focus.is_some() { full - left_w - 21.0 } else { full };
+            if side || focus.is_some() {
+                ui.vertical(|ui| side_column(ui, json, &b, dirty, &side_layout, view));
+                if stack {
+                    ui.add_space(8.0);
+                } else {
+                    ui.add_space(10.0);
+                    let (r, _) = ui.allocate_exact_size(Vec2::new(1.0, total_h), egui::Sense::hover());
+                    ui.painter().rect_filled(r, CornerRadius::ZERO, line());
+                    ui.add_space(10.0);
+                }
+            }
+            let rest = if stack {
+                full
+            } else if side || focus.is_some() {
+                full - left_w - 21.0
+            } else {
+                full
+            };
             ui.vertical(|ui| {
                 ui.set_max_width(rest);
                 ui.set_min_width(rest.min(200.0));
@@ -144,49 +161,50 @@ fn block_title_row(
     let cost_of = |i: usize| view.cost_of(i);
     let mut removed = false;
     let mut switched = false;
-    ui.horizontal(|ui| {
-        let kind = crate::icons::kind_label(cname, hlx::block(json, b).and_then(|o| o.get("@cab")).is_some());
+    let kind = crate::icons::kind_label(cname, hlx::block(json, b).and_then(|o| o.get("@cab")).is_some());
+    let title = |ui: &mut egui::Ui| {
         block_header_icon(ui, col, &kind, &b.model, name, &based_line(name, crate::modelinfo::based_on(&b.model)));
         if let Some(about) = crate::modelinfo::about(&b.model) {
             theme::help(ui, &about);
         }
-        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            if let Some(obj) = hlx::block_mut(json, b) {
-                let mut on = obj.get("@enabled").and_then(|v| v.as_bool()).unwrap_or(true);
-                let label = if on { "  ON  " } else { "  OFF  " };
-                if ui.toggle_value(&mut on, label).on_hover_text("On/off is kept in the current snapshot").changed() {
-                    obj.insert("@enabled".into(), serde_json::Value::Bool(on));
-                    *dirty = true;
-                    switched = true;
-                }
-            }
-            if ui.button(RichText::new("Remove").color(bad())).clicked() {
-                hlx::remove_block(json, b);
+    };
+    let buttons = |ui: &mut egui::Ui| {
+        if let Some(obj) = hlx::block_mut(json, b) {
+            let mut on = obj.get("@enabled").and_then(|v| v.as_bool()).unwrap_or(true);
+            let label = if on { "  ON  " } else { "  OFF  " };
+            if ui.toggle_value(&mut on, label).on_hover_text("On/off is kept in the current snapshot").changed() {
+                obj.insert("@enabled".into(), serde_json::Value::Bool(on));
                 *dirty = true;
-                removed = true;
-                *selected = None;
+                switched = true;
             }
-            if cat.is_some() && ui.button("Change effect...").clicked() {
-                let used: f64 = blocks.iter().enumerate().filter(|(_, x)| x.dsp == b.dsp).map(|(i, _)| cost_of(i)).sum();
-                *picker = Some(PickerState {
-                    path: b.path,
-                    position: b.position as usize,
-                    hlx_dsp: Some(b.dsp.clone()),
-                    hlx_key: Some(b.key.clone()),
-                    free: 100.0 - used + cost_of(sel),
-                    replacing: true,
-                    category: cat.and_then(|c| c.category_of_symbol(&b.model)).map(|x| x.0).unwrap_or_default(),
-                    ..Default::default()
-                });
+        }
+        if ui.button(RichText::new("Remove").color(bad())).clicked() {
+            hlx::remove_block(json, b);
+            *dirty = true;
+            removed = true;
+            *selected = None;
+        }
+        if cat.is_some() && ui.button("Change effect...").clicked() {
+            let used: f64 = blocks.iter().enumerate().filter(|(_, x)| x.dsp == b.dsp).map(|(i, _)| cost_of(i)).sum();
+            *picker = Some(PickerState {
+                path: b.path,
+                position: b.position as usize,
+                hlx_dsp: Some(b.dsp.clone()),
+                hlx_key: Some(b.key.clone()),
+                free: 100.0 - used + cost_of(sel),
+                replacing: true,
+                category: cat.and_then(|c| c.category_of_symbol(&b.model)).map(|x| x.0).unwrap_or_default(),
+                ..Default::default()
+            });
+        }
+        if let Some((symbol, ..)) = focus {
+            let on = focus_pad::in_focus(symbol);
+            if super::switch_button(ui, "Focus", on) {
+                focus_pad::set_focus(symbol, !on);
             }
-            if let Some((symbol, ..)) = focus {
-                let on = focus_pad::in_focus(symbol);
-                if super::switch_button(ui, "Focus", on) {
-                    focus_pad::set_focus(symbol, !on);
-                }
-            }
-        });
-    });
+        }
+    };
+    super::title_and_buttons(ui, title, buttons);
     (removed, switched)
 }
 
@@ -258,13 +276,10 @@ fn footswitch_row(
         ui.label(RichText::new("Footswitch").color(muted()));
         let current = snapshots::footswitch(json, b);
         let mut fs = current.map(|c| c.0).unwrap_or(0);
-        let mut choices: Vec<(i64, String)> = vec![(0, "None".into())];
-        for n in 1..=fam.fs_count {
-            choices.push((n, format!("FS {n}")));
-        }
-        let named: Vec<(i64, &str)> = choices.iter().map(|(v, n)| (*v, n.as_str())).collect();
         let mut momentary = current.map(|c| c.1).unwrap_or(false);
-        let mut changed = choice_combo(ui, &format!("fs-{}-{}", b.dsp, b.key), &mut fs, &named);
+        let picked = super::footswitch_choice(ui, format!("fs-{}-{}", b.dsp, b.key), fs, fam.fs_count, Some(200.0));
+        let mut changed = picked != fs;
+        fs = picked;
         if fs > 0 {
             changed |= ui.checkbox(&mut momentary, "Momentary").on_hover_text("On only while the switch is held").changed();
         }

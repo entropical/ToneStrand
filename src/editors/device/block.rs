@@ -125,7 +125,7 @@ fn slot_header(
 ) {
     let DeviceEdit { preset, live, cmds, cat, dirty, .. } = lend(ed);
     // Header: the effect, its switch, and swapping or removing it.
-    ui.horizontal(|ui| {
+    let title = |ui: &mut egui::Ui| {
         if s.kind == Kind::Empty {
             block_header(ui, line(), "Empty slot", &format!("position {}", s.wire_block()));
         } else {
@@ -142,46 +142,47 @@ fn slot_header(
                 }
             }
         }
-        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            if let Some(mut on) = s.enabled {
-                let label = if on { "  ON  " } else { "  OFF  " };
-                if ui.toggle_value(&mut on, label).changed() {
-                    preset.set_enabled(s.path, s.position, on);
-                    *dirty = true;
-                    if live {
-                        cmds.push(Cmd::SetEnabled { block: s.wire_block(), enabled: on });
-                    }
+    };
+    let buttons = |ui: &mut egui::Ui| {
+        if let Some(mut on) = s.enabled {
+            let label = if on { "  ON  " } else { "  OFF  " };
+            if ui.toggle_value(&mut on, label).changed() {
+                preset.set_enabled(s.path, s.position, on);
+                *dirty = true;
+                if live {
+                    cmds.push(Cmd::SetEnabled { block: s.wire_block(), enabled: on });
                 }
             }
-            if matches!(s.kind, Kind::Block | Kind::Empty) {
-                if s.kind == Kind::Block && ui.button(RichText::new("Remove").color(bad())).clicked() {
-                    if live {
-                        cmds.push(Cmd::ClearBlock { block: s.wire_block() });
-                    }
-                    preset.clear_slot(s.path, s.position);
-                    *dirty = true;
+        }
+        if matches!(s.kind, Kind::Block | Kind::Empty) {
+            if s.kind == Kind::Block && ui.button(RichText::new("Remove").color(bad())).clicked() {
+                if live {
+                    cmds.push(Cmd::ClearBlock { block: s.wire_block() });
                 }
-                match cat {
-                    Some(c) => {
-                        let label = if s.kind == Kind::Empty { "Add effect..." } else { "Change effect..." };
-                        if ui.button(label).clicked() {
-                            *picker = Some(change_picker(c, slots, s));
-                        }
-                    }
-                    None => {
-                        ui.label(RichText::new("Effect list needs HX Edit's files").small().color(muted()));
+                preset.clear_slot(s.path, s.position);
+                *dirty = true;
+            }
+            match cat {
+                Some(c) => {
+                    let label = if s.kind == Kind::Empty { "Add effect..." } else { "Change effect..." };
+                    if ui.button(label).clicked() {
+                        *picker = Some(change_picker(c, slots, s));
                     }
                 }
-                // Right to left: this sits just before (left of) "Change effect...".
-                if let Some(sy) = header_focus_sym {
-                    let on = focus_pad::in_focus(sy);
-                    if super::switch_button(ui, "Focus", on) {
-                        focus_pad::set_focus(sy, !on);
-                    }
+                None => {
+                    ui.label(RichText::new("Effect list needs HX Edit's files").small().color(muted()));
                 }
             }
-        });
-    });
+            // Right to left: this sits just before (left of) "Change effect...".
+            if let Some(sy) = header_focus_sym {
+                let on = focus_pad::in_focus(sy);
+                if super::switch_button(ui, "Focus", on) {
+                    focus_pad::set_focus(sy, !on);
+                }
+            }
+        }
+    };
+    super::title_and_buttons(ui, title, buttons);
 }
 
 /// The settings of a split or a merge: where it sits, and (for a merge of lanes that stay apart) lane B's output.
@@ -277,15 +278,7 @@ fn footswitch_row(ui: &mut egui::Ui, ed: &mut DeviceEdit, s: &SlotView) {
     let current = preset.block_footswitch(wire);
     ui.horizontal(|ui| {
                 ui.label(RichText::new("Footswitch").color(muted()));
-                let mut pick = current.unwrap_or(0);
-                egui::ComboBox::from_id_salt(("dev-fs", wire))
-                    .selected_text(if pick == 0 { "None".to_owned() } else { format!("FS {pick}") })
-                    .show_ui(ui, |ui| {
-                        ui.selectable_value(&mut pick, 0, "None");
-                        for n in 1..=fam.fs_count.max(0) as usize {
-                            ui.selectable_value(&mut pick, n, format!("FS {n}"));
-                        }
-                    });
+                let pick = super::footswitch_choice(ui, ("dev-fs", wire), current.unwrap_or(0) as i64, fam.fs_count, None).max(0) as usize;
                 if pick != current.unwrap_or(0) {
                     let label = s.model.and_then(|m| cat.map(|c| c.model_name(m))).unwrap_or_default();
                     preset.set_block_footswitch(wire, (pick > 0).then_some(pick), &label, s.enabled.unwrap_or(true));

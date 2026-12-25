@@ -95,6 +95,8 @@ impl App {
         // Start on a given page (used to check each page's picture).
         match std::env::var("TONESTRAND_PAGE").as_deref() {
             Ok("settings") => app.view = View::Settings,
+            // The pedal's presets as a page (a phone's layout).
+            Ok("presets") => app.presets_open = true,
             Ok("irs") => app.view = View::Irs,
             Ok("tones") => {
                 app.view = View::Irs;
@@ -248,6 +250,7 @@ impl App {
             shared_failed: None,
             storage_epoch: 0,
             last_shared: None,
+            presets_open: false,
         }
     }
 }

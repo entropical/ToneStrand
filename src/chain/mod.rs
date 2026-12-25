@@ -23,13 +23,45 @@ thread_local! {
 fn bw() -> f32 {
     BW.with(|c| c.get())
 }
-const IO_W: f32 = 56.0;
+thread_local! {
+    /// The chain is drawn for a phone (`theme::compact`): smaller blocks, gaps and terminals. Set at the start of `show`.
+    static COMPACT: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+fn compact_chain() -> bool {
+    COMPACT.with(|c| c.get())
+}
+/// The width of the IN and OUT ends.
+fn io_w() -> f32 {
+    if compact_chain() {
+        44.0
+    } else {
+        56.0
+    }
+}
 /// Block height.
 fn bh() -> f32 {
-    96.0
+    if compact_chain() {
+        76.0
+    } else {
+        96.0
+    }
 }
-const GAP: f32 = 16.0;
-const ROW_GAP: f32 = 26.0;
+/// The space between two blocks.
+fn gap() -> f32 {
+    if compact_chain() {
+        10.0
+    } else {
+        16.0
+    }
+}
+/// The space between lane A and lane B.
+fn row_gap() -> f32 {
+    if compact_chain() {
+        16.0
+    } else {
+        26.0
+    }
+}
 
 /// What sits in one cell of the diagram.
 #[derive(Clone)]
@@ -150,6 +182,7 @@ impl Chain<'_> {
 
     /// `show`, also saying where the terminals were drawn.
     pub fn show_ends(&self, ui: &mut egui::Ui) -> (Vec<Hit>, Ends) {
+        COMPACT.with(|c| c.set(crate::theme::compact(ui.ctx())));
         let g = self.geometry(ui);
         let mut hits = Vec::new();
         // The main line, cleanly connecting the right edge of IN to the left edge of OUT.

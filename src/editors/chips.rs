@@ -163,43 +163,49 @@ pub fn footswitch_strip(ui: &mut egui::Ui, count: usize, items: &[FootswitchItem
         return;
     }
     let gap = 6.0;
-    let w = ((ui.available_width() - gap * (count as f32 - 1.0)) / count as f32).max(84.0);
-    ui.horizontal_top(|ui| {
-        ui.spacing_mut().item_spacing.x = gap;
-        for n in 1..=count {
-            let mine: Vec<&FootswitchItem> = items.iter().filter(|i| i.0 == n).collect();
-            ui.allocate_ui(Vec2::new(w, 0.0), |ui| {
-                egui::Frame::new()
-                    .fill(card_bg())
-                    .stroke(Stroke::new(1.0_f32, if mine.is_empty() { line() } else { orange().gamma_multiply(0.5) }))
-                    .corner_radius(CornerRadius::same(8))
-                    .inner_margin(egui::Margin::symmetric(8, 6))
-                    .show(ui, |ui| {
-                        ui.set_width(w - 18.0);
-                        ui.set_min_height(48.0);
-                        // (the strip itself is a row, so each cell stacks its own lines)
-                        ui.vertical(|ui| {
-                            ui.label(RichText::new(format!("FS {n}")).strong().color(if mine.is_empty() { muted() } else { orange() }));
-                            if mine.is_empty() {
-                                ui.label(RichText::new("free").small().color(muted()));
-                            }
-                            for (_, text, on) in mine {
-                                ui.horizontal(|ui| {
-                                    if let Some(on) = on {
-                                        let (r, _) = ui.allocate_exact_size(Vec2::splat(8.0), egui::Sense::hover());
-                                        if *on {
-                                            ui.painter().circle_filled(r.center(), 3.5, good());
-                                        } else {
-                                            ui.painter().circle_stroke(r.center(), 3.0, Stroke::new(1.0_f32, muted()));
+    // As many cells in a row as fit at 84 points or more (all of them on a desktop; a phone takes two or three rows).
+    let avail = ui.available_width();
+    let per_row = (((avail + gap) / (84.0 + gap)).floor() as usize).clamp(1, count);
+    let w = (avail - gap * (per_row as f32 - 1.0)) / per_row as f32;
+    let numbers: Vec<usize> = (1..=count).collect();
+    for row in numbers.chunks(per_row) {
+        ui.horizontal_top(|ui| {
+            ui.spacing_mut().item_spacing.x = gap;
+            for &n in row {
+                let mine: Vec<&FootswitchItem> = items.iter().filter(|i| i.0 == n).collect();
+                ui.allocate_ui(Vec2::new(w, 0.0), |ui| {
+                    egui::Frame::new()
+                        .fill(card_bg())
+                        .stroke(Stroke::new(1.0_f32, if mine.is_empty() { line() } else { orange().gamma_multiply(0.5) }))
+                        .corner_radius(CornerRadius::same(8))
+                        .inner_margin(egui::Margin::symmetric(8, 6))
+                        .show(ui, |ui| {
+                            ui.set_width(w - 18.0);
+                            ui.set_min_height(48.0);
+                            // (the strip itself is a row, so each cell stacks its own lines)
+                            ui.vertical(|ui| {
+                                ui.label(RichText::new(format!("FS {n}")).strong().color(if mine.is_empty() { muted() } else { orange() }));
+                                if mine.is_empty() {
+                                    ui.label(RichText::new("free").small().color(muted()));
+                                }
+                                for (_, text, on) in mine {
+                                    ui.horizontal(|ui| {
+                                        if let Some(on) = on {
+                                            let (r, _) = ui.allocate_exact_size(Vec2::splat(8.0), egui::Sense::hover());
+                                            if *on {
+                                                ui.painter().circle_filled(r.center(), 3.5, good());
+                                            } else {
+                                                ui.painter().circle_stroke(r.center(), 3.0, Stroke::new(1.0_f32, muted()));
+                                            }
                                         }
-                                    }
-                                    ui.add(egui::Label::new(RichText::new(text).small()).truncate());
-                                });
-                            }
+                                        ui.add(egui::Label::new(RichText::new(text).small()).truncate());
+                                    });
+                                }
+                            });
                         });
-                    });
-            });
-        }
-    });
+                });
+            }
+        });
+    }
     ui.add_space(6.0);
 }

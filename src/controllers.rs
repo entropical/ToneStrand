@@ -173,7 +173,7 @@ pub fn panel(ui: &mut egui::Ui, json: &mut serde_json::Value, cat: Option<&Catal
     theme::flat(ui, |ui| {
         ui.label(RichText::new("Controllers").size(17.0).strong());
         ui.add_space(4.0);
-        ui.horizontal(|ui| {
+        ui.horizontal_wrapped(|ui| {
             for (t, label) in [
                 (Tab::Footswitches, "Footswitches"),
                 (Tab::Expression, "Expression"),

@@ -301,6 +301,10 @@ impl App {
                     self.show_loaded = None;
                     self.view = View::Editor;
                 }
+                // On a phone, a preset loaded or opened from the presets page is shown at once.
+                if asked || !live {
+                    self.presets_open = false;
+                }
                 // There is one live tab: it follows whatever the pedal is playing.
                 // A slot tab with changes you haven't saved is never replaced: the pedal's copy opens next to it.
                 let existing = if live {

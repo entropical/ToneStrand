@@ -297,20 +297,21 @@ impl Library {
     /// The whole library page.
     pub fn ui(&mut self, ui: &mut egui::Ui, can_send: bool) -> Vec<Action> {
         let mut actions = Vec::new();
-        ui.horizontal(|ui| {
+        let compact = theme::compact(ui.ctx());
+        ui.horizontal_wrapped(|ui| {
             ui.label(RichText::new("Your library").size(24.0).strong());
             ui.label(RichText::new("Presets kept on this computer").color(muted()));
             if self.scanning {
                 ui.label(RichText::new("Scanning...").small().color(accent()));
             }
-            if !can_send {
+            if !can_send && !compact {
                 ui.label(RichText::new("· To send presets to the pedal, connect and pick a slot in the pedal list").small().color(muted()));
             }
         });
         ui.add_space(8.0);
-        ui.horizontal(|ui| {
-            let w = ui.available_width() - 580.0;
-            theme::search_box(ui, &mut self.search, "Search names, folders, effects, snapshots or #tags...", w.max(200.0));
+        ui.horizontal_wrapped(|ui| {
+            let w = if compact { ui.available_width() } else { (ui.available_width() - 580.0).max(200.0) };
+            theme::search_box(ui, &mut self.search, "Search names, folders, effects, snapshots or #tags...", w);
             ui.label(RichText::new("Sort").small().color(muted()));
             if let Some(s) = theme::segmented(ui, &["Name", "Newest"], self.sort) {
                 self.sort = s;
@@ -342,96 +343,125 @@ impl Library {
             });
         }
         ui.add_space(10.0);
-        ui.horizontal_top(|ui| {
-            // Folders (a setlist is a folder: the HX Stomp has no setlists of its own).
-            ui.vertical(|ui| {
-                ui.set_width(230.0);
-                theme::section_help(
-                    ui,
-                    "Folders",
-                    "Every folder here is a real folder on your disk, inside your library folder. Use them as setlists, gigs, bands or tunings. \
+        if theme::compact(ui.ctx()) {
+            // A phone: the folders fold away above the presets instead of taking a column.
+            let open = match self.current.as_deref() {
+                None => "All presets".to_owned(),
+                Some("") => "Top folder".to_owned(),
+                Some(f) => f.to_owned(),
+            };
+            egui::CollapsingHeader::new(format!("Folders: {open}"))
+                .id_salt("library-folders")
+                .show(ui, |ui| self.folders_column(ui, &mut actions));
+            ui.separator();
+            self.presets_column(ui, can_send, &mut actions);
+        } else {
+            ui.horizontal_top(|ui| {
+                // Folders (a setlist is a folder: the HX Stomp has no setlists of its own).
+                ui.vertical(|ui| {
+                    ui.set_width(230.0);
+                    self.folders_column(ui, &mut actions);
+                });
+                ui.separator();
+                ui.vertical(|ui| self.presets_column(ui, can_send, &mut actions));
+            });
+        }
+        actions
+    }
+
+    /// The folders: every one a real folder in the library, with how many presets it holds.
+    fn folders_column(&mut self, ui: &mut egui::Ui, actions: &mut Vec<Action>) {
+        theme::section_help(
+            ui,
+            "Folders",
+            "Every folder here is a real folder on your disk, inside your library folder. Use them as setlists, gigs, bands or tunings. \
                      Drag presets onto a folder to move them; right-click a folder to add one inside it, rename it or show it in Explorer.",
-                );
-                ui.add_space(4.0);
-                let entries = &self.entries;
-                let count = |f: Option<&str>| match f {
-                    None => entries.len(),
-                    Some(f) => entries.iter().filter(|e| e.setlist == f).count(),
-                };
-                let folders = self.setlists.clone();
-                let events = crate::folders::pane(ui, &mut self.folders_pane, &self.root, &folders, &mut self.current, &count, "All presets");
-                for ev in events {
-                    match ev {
-                        crate::folders::FolderEvent::Dropped(files, to) => {
-                            for f in files {
-                                actions.push(Action::MoveTo(f, to.clone()));
-                            }
-                        }
-                        crate::folders::FolderEvent::Changed => actions.push(Action::Rescan),
+        );
+        ui.add_space(4.0);
+        let entries = &self.entries;
+        let count = |f: Option<&str>| match f {
+            None => entries.len(),
+            Some(f) => entries.iter().filter(|e| e.setlist == f).count(),
+        };
+        let folders = self.setlists.clone();
+        let events = crate::folders::pane(ui, &mut self.folders_pane, &self.root, &folders, &mut self.current, &count, "All presets");
+        for ev in events {
+            match ev {
+                crate::folders::FolderEvent::Dropped(files, to) => {
+                    for f in files {
+                        actions.push(Action::MoveTo(f, to.clone()));
                     }
                 }
-                ui.add_space(10.0);
-                ui.horizontal(|ui| {
-                    if !cfg!(target_os = "android") && ui.small_button("Show library folder").clicked() {
-                        crate::folders::open_in_explorer(&self.root);
-                    }
-                    theme::help(ui, &format!("{}\n\nChange it in Settings.", self.root.to_string_lossy()));
-                });
-            });            ui.separator();
-            // Presets.
-            ui.vertical(|ui| {
-                let mut shown: Vec<&Entry> = self.entries.iter().filter(|e| self.matches(e)).collect();
-                if self.sort == 1 {
-                    // Newest first; files with no date last; the name breaks ties.
-                    shown.sort_by(|a, b| b.modified.cmp(&a.modified).then_with(|| a.name.to_lowercase().cmp(&b.name.to_lowercase())));
-                }
-                let title = if self.searching() {
-                    "Search results (all folders)".to_owned()
-                } else {
-                    match self.current.as_deref() { None => "All presets".to_owned(), Some("") => "Top folder".to_owned(), Some(f) => f.to_owned() }
-                };
-                ui.horizontal(|ui| {
-                    ui.label(RichText::new(title).strong());
-                    ui.label(RichText::new(format!("{} presets", shown.len())).color(muted()));
-                });
-                ui.add_space(6.0);
-                if shown.is_empty() && self.scanning && self.entries.is_empty() {
-                    // Nothing read yet: don't say the library is empty.
-                    return;
-                }
-                if shown.is_empty() {
-                    theme::card(ui, |ui| {
-                        ui.vertical_centered(|ui| {
-                            ui.add_space(20.0);
-                            ui.label(RichText::new("Nothing here yet").size(17.0).strong());
-                            ui.label(RichText::new("Open a preset in the editor and choose \"Save to library\", or import files.").color(muted()));
-                            ui.add_space(20.0);
-                        });
-                    });
-                    return;
-                }
-                egui::ScrollArea::vertical().id_salt("library").auto_shrink([false, false]).drag_to_scroll(!theme::carrying(ui.ctx())).show(ui, |ui| {
-                    if self.grid {
-                        // Rows of cards that fit the width (each card is 250 + 24 margin wide).
-                        let per_row = ((ui.available_width() + 10.0) / (274.0 + 10.0)).floor().max(1.0) as usize;
-                        for row in shown.chunks(per_row) {
-                            ui.horizontal_top(|ui| {
-                                ui.spacing_mut().item_spacing = Vec2::splat(10.0);
-                                for e in row {
-                                    self.card(ui, e, can_send, &mut actions);
-                                }
-                            });
-                            ui.add_space(10.0);
-                        }
-                    } else {
-                        for e in &shown {
-                            self.row(ui, e, can_send, &mut actions);
-                        }
-                    }
+                crate::folders::FolderEvent::Changed => actions.push(Action::Rescan),
+            }
+        }
+        ui.add_space(10.0);
+        ui.horizontal(|ui| {
+            if !cfg!(target_os = "android") && ui.small_button("Show library folder").clicked() {
+                crate::folders::open_in_explorer(&self.root);
+            }
+            theme::help(ui, &format!("{}\n\nChange it in Settings.", self.root.to_string_lossy()));
+        });
+    }
+
+    /// The presets of the folder picked (or the search results), as cards or rows.
+    fn presets_column(&mut self, ui: &mut egui::Ui, can_send: bool, actions: &mut Vec<Action>) {
+        let mut shown: Vec<&Entry> = self.entries.iter().filter(|e| self.matches(e)).collect();
+        if self.sort == 1 {
+            // Newest first; files with no date last; the name breaks ties.
+            shown.sort_by(|a, b| b.modified.cmp(&a.modified).then_with(|| a.name.to_lowercase().cmp(&b.name.to_lowercase())));
+        }
+        let title = if self.searching() {
+            "Search results (all folders)".to_owned()
+        } else {
+            match self.current.as_deref() {
+                None => "All presets".to_owned(),
+                Some("") => "Top folder".to_owned(),
+                Some(f) => f.to_owned(),
+            }
+        };
+        ui.horizontal(|ui| {
+            ui.label(RichText::new(title).strong());
+            ui.label(RichText::new(format!("{} presets", shown.len())).color(muted()));
+        });
+        ui.add_space(6.0);
+        if shown.is_empty() && self.scanning && self.entries.is_empty() {
+            // Nothing read yet: don't say the library is empty.
+            return;
+        }
+        if shown.is_empty() {
+            theme::card(ui, |ui| {
+                ui.vertical_centered(|ui| {
+                    ui.add_space(20.0);
+                    ui.label(RichText::new("Nothing here yet").size(17.0).strong());
+                    ui.label(RichText::new("Open a preset in the editor and choose \"Save to library\", or import files.").color(muted()));
+                    ui.add_space(20.0);
                 });
             });
-        });
-        actions
+            return;
+        }
+        egui::ScrollArea::vertical().id_salt("library").auto_shrink([false, false]).drag_to_scroll(!theme::carrying(ui.ctx())).show(
+            ui,
+            |ui| {
+                if self.grid {
+                    // Rows of cards that fit the width (each card is 250 + 24 margin wide).
+                    let per_row = ((ui.available_width() + 10.0) / (274.0 + 10.0)).floor().max(1.0) as usize;
+                    for row in shown.chunks(per_row) {
+                        ui.horizontal_top(|ui| {
+                            ui.spacing_mut().item_spacing = Vec2::splat(10.0);
+                            for e in row {
+                                self.card(ui, e, can_send, actions);
+                            }
+                        });
+                        ui.add_space(10.0);
+                    }
+                } else {
+                    for e in &shown {
+                        self.row(ui, e, can_send, actions);
+                    }
+                }
+            },
+        );
     }
 
     fn menu(&self, ui: &mut egui::Ui, e: &Entry, can_send: bool, actions: &mut Vec<Action>) {

@@ -493,7 +493,28 @@ pub fn picker_window(ctx: &egui::Context, state: &mut Option<PickerState>, cat: 
     if st.category.is_empty() {
         st.category = categories.first().map(|c| c.0.clone()).unwrap_or_default();
     }
-    egui::Window::new(if st.replacing { "Change the effect" } else { "Add a block" })
+    let title = if st.replacing { "Change the effect" } else { "Add a block" };
+    if theme::compact(ctx) {
+        // A phone: the whole screen, with the narrow list (a category menu, the search, the effects) the pinned panel uses.
+        // The search box doesn't take the focus by itself, which would cover half the list with the keyboard.
+        egui::Window::new(title).open(&mut open).collapsible(false).resizable(false).fixed_rect(ctx.screen_rect().shrink(6.0)).show(
+            ctx,
+            |ui| {
+                ui.label(RichText::new(format!("Path {}, slot {}", st.path + 1, st.position + 1)).color(muted()));
+                if let Some((m, p)) = picker_panel(ui, st, cat, enter, &mut Vec::new()) {
+                    picked = Some((st.clone(), m, p));
+                }
+            },
+        );
+        if ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
+            open = false;
+        }
+        if !open || picked.is_some() {
+            *state = None;
+        }
+        return picked;
+    }
+    egui::Window::new(title)
         .open(&mut open)
         .collapsible(false)
         .resizable(true)

@@ -183,6 +183,9 @@ impl App {
     /// save, its snapshots, BPM and DSP; under it a slim row with the library and pedal
     /// actions, the accent colour, the unit and connection, New preset and Open file.
     pub(super) fn studio_top_bar(&mut self, ctx: &egui::Context) {
+        if theme::compact(ctx) {
+            return self.compact_top_bar(ctx);
+        }
         egui::TopBottomPanel::top("top-studio")
             .frame(egui::Frame::new().fill(panel()).inner_margin(egui::Margin::symmetric(12, 8)).stroke(Stroke::new(1.0_f32, line())))
             .show(ctx, |ui| {
@@ -390,6 +393,9 @@ impl App {
             ui.add_space(5.0);
         }
         let n = paths.len();
+        // On a phone: a shorter bar, and "6/8" without the word.
+        let compact = theme::compact(ui.ctx());
+        let bar_w = if compact { 48.0 } else { 80.0 };
         ui.vertical(|ui| {
             ui.spacing_mut().item_spacing.y = 1.0;
             for (pi, (count, max, used)) in paths.iter().enumerate() {
@@ -397,7 +403,8 @@ impl App {
                     let label = if n > 1 { format!("Path {}", pi + 1) } else { "Path 1".into() };
                     ui.label(RichText::new(label).strong().color(muted()));
                     let bcol = if count >= max { orange() } else { muted() };
-                    ui.label(RichText::new(format!("{count}/{max} blocks")).small().monospace().color(bcol));
+                    let blocks = if compact { format!("{count}/{max}") } else { format!("{count}/{max} blocks") };
+                    ui.label(RichText::new(blocks).small().monospace().color(bcol)).on_hover_text("Blocks used in this path");
                     if let Some(d) = used {
                         let col = if *d > 100.0 {
                             bad()
@@ -407,7 +414,7 @@ impl App {
                             accent()
                         };
                         ui.label(RichText::new("DSP").small().color(muted())).on_hover_text("Estimated DSP use of this path");
-                        let (rect, _) = ui.allocate_exact_size(Vec2::new(80.0, if n > 1 { 5.0 } else { 6.0 }), egui::Sense::hover());
+                        let (rect, _) = ui.allocate_exact_size(Vec2::new(bar_w, if n > 1 { 5.0 } else { 6.0 }), egui::Sense::hover());
                         ui.painter().rect_filled(rect, CornerRadius::same(3), card_hi());
                         let fill = egui::Rect::from_min_size(
                             rect.min,
@@ -429,18 +436,13 @@ impl App {
         let mut seen = false;
         let mut help = false;
         let unseen = self.errors_unseen;
+        let compact = theme::compact(ctx);
+        let log_w = (ctx.screen_rect().width() - 24.0).min(440.0);
         egui::TopBottomPanel::bottom("status").frame(egui::Frame::new().fill(bg()).inner_margin(egui::Margin::symmetric(14, 6))).show(
             ctx,
             |ui| {
                 ui.horizontal(|ui| {
-                    if let Some(b) = &self.busy {
-                        ui.add(egui::Spinner::new().size(14.0).color(accent()));
-                        ui.label(RichText::new(b).color(accent()));
-                        ui.separator();
-                    }
-                    if let Some((lvl, msg)) = self.log.back() {
-                        ui.label(RichText::new(msg).color(level_colour(*lvl, muted())));
-                    }
+                    // The buttons first, from the right, so the message takes what is left and is cut to one line.
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                         // Problems since the log was last opened turn the button red, so they are not missed.
                         let label = if unseen > 0 {
@@ -450,7 +452,8 @@ impl App {
                         };
                         ui.menu_button(label, |ui| {
                             seen = true;
-                            ui.set_min_width(440.0);
+                            ui.set_min_width(log_w);
+                            ui.set_max_width(log_w);
                             ui.horizontal(|ui| {
                                 if ui.small_button("Copy").on_hover_text("Copy the log, for a bug report").clicked() {
                                     ui.ctx().copy_text(self.log_text());
@@ -486,9 +489,19 @@ impl App {
                                 }
                             });
                         });
-                        if ui.button("Shortcuts").on_hover_text("The keyboard shortcuts (F1)").clicked() {
+                        if !compact && !theme::touch() && ui.button("Shortcuts").on_hover_text("The keyboard shortcuts (F1)").clicked() {
                             help = true;
                         }
+                        ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
+                            if let Some(b) = &self.busy {
+                                ui.add(egui::Spinner::new().size(14.0).color(accent()));
+                                ui.add(egui::Label::new(RichText::new(b).color(accent())).truncate());
+                                ui.separator();
+                            }
+                            if let Some((lvl, msg)) = self.log.back() {
+                                ui.add(egui::Label::new(RichText::new(msg).color(level_colour(*lvl, muted()))).truncate());
+                            }
+                        });
                     });
                 });
             },
@@ -532,7 +545,7 @@ impl App {
             .resizable(false)
             .anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0])
             .show(ctx, |ui| {
-                ui.set_max_width(460.0);
+                ui.set_max_width(theme::dialog_width(ui.ctx(), 460.0));
                 if crate::support::checked_unit(device) {
                     ui.label("This unit has been tried on a real pedal. Everything below was checked on it:");
                 } else {
@@ -549,9 +562,10 @@ impl App {
                         crate::support::Level::Checked => ("✔", good()),
                         crate::support::Level::Documented => ("○", muted()),
                     };
-                    ui.horizontal(|ui| {
+                    ui.horizontal_top(|ui| {
                         ui.label(RichText::new(mark).color(colour));
-                        ui.label(a.name);
+                        // Wrapped, so a long line stays inside a phone's screen.
+                        ui.add(egui::Label::new(a.name).wrap());
                     });
                 }
                 ui.add_space(8.0);
@@ -633,14 +647,19 @@ impl App {
     pub(super) fn left_panel(&mut self, ctx: &egui::Context) {
         // The pedal's preset list is for the editor, or whenever a pedal is connected. Library,
         // IRs and Settings without a pedal have no use for a panel that only says "connect".
-        if self.connected.is_none() && self.view != View::Editor {
+        // On a phone the presets are a page of their own (the Presets button), not a panel.
+        if (self.connected.is_none() && self.view != View::Editor) || theme::compact(ctx) {
             self.left_rect = egui::Rect::NOTHING;
             return;
         }
+        // Sized against the window, so the editor beside it always keeps at least half: 330 and 280 points on a desktop,
+        // less on a narrow screen (a phone has the presets as a page instead, see `theme::compact`).
+        let w = ctx.screen_rect().width();
         let shown = egui::SidePanel::left("left")
             .resizable(true)
-            .default_width(330.0)
-            .min_width(280.0)
+            .default_width(330.0_f32.min(w * 0.4))
+            .min_width(280.0_f32.min(w * 0.4))
+            .max_width((w * 0.5).max(280.0_f32.min(w * 0.4)))
             .frame(egui::Frame::new().fill(panel()).inner_margin(egui::Margin::symmetric(10, 10)).stroke(Stroke::new(1.0_f32, line())))
             .show(ctx, |ui| {
                 egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {

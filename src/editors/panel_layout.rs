@@ -34,6 +34,48 @@ pub(super) fn block_header_icon(ui: &mut egui::Ui, colour: Color32, category: &s
     }
 }
 
+/// The footswitch a block's on/off is on (0 none), from 0 to `count`. A menu on a desktop; on a phone a row of buttons:
+/// a menu low on the screen opens past its bottom edge, and buttons are easier to tap.
+pub(super) fn footswitch_choice(ui: &mut egui::Ui, id: impl std::hash::Hash, current: i64, count: i64, width: Option<f32>) -> i64 {
+    let mut pick = current;
+    let label = |n: i64| if n == 0 { "None".to_owned() } else { format!("FS {n}") };
+    if theme::compact(ui.ctx()) {
+        ui.horizontal_wrapped(|ui| {
+            ui.spacing_mut().button_padding = egui::vec2(10.0, 6.0);
+            for n in 0..=count.max(0) {
+                if ui.selectable_label(pick == n, label(n)).clicked() {
+                    pick = n;
+                }
+            }
+        });
+    } else {
+        let mut menu = egui::ComboBox::from_id_salt(id).selected_text(label(pick));
+        if let Some(w) = width {
+            menu = menu.width(w);
+        }
+        menu.show_ui(ui, |ui| {
+            for n in 0..=count.max(0) {
+                ui.selectable_value(&mut pick, n, label(n));
+            }
+        });
+    }
+    pick
+}
+
+/// A block panel's title row: the title, and its buttons at the right end. Where they don't both fit (a phone) the
+/// buttons get a row of their own under the title, instead of running over it.
+pub(super) fn title_and_buttons(ui: &mut egui::Ui, title: impl FnOnce(&mut egui::Ui), buttons: impl FnOnce(&mut egui::Ui)) {
+    if ui.available_width() < 640.0 {
+        ui.horizontal(title);
+        ui.horizontal(|ui| ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), buttons));
+    } else {
+        ui.horizontal(|ui| {
+            title(ui);
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), buttons);
+        });
+    }
+}
+
 /// "based on ..." under a block's name, unless the name already says it (real gear names).
 pub(super) fn based_line(name: &str, based: Option<String>) -> String {
     let Some(b) = based else { return String::new() };
@@ -87,9 +129,22 @@ pub(super) fn body_section(ui: &mut egui::Ui, side: bool, full: f32, h: f32, pho
         });
     });
 }
+/// Under this much room beside the pad, the pad and the settings are stacked instead (a phone).
+pub(super) const STACK_BELOW: f32 = 320.0;
+
 /// Like `body_section`, but the left column can be the Focus pad instead of the photo: `pad_w` is its width. `content` is called with
 /// `true` to draw the pad in the left column and `false` for the settings on the right (one closure, so both can use the same preset).
 pub(super) fn body_section_pad(ui: &mut egui::Ui, pad_w: f32, full: f32, h: f32, mut content: impl FnMut(&mut egui::Ui, bool)) {
+    // Too narrow for the settings beside the pad (a phone): the pad, then the settings under it, each the full width.
+    if full - pad_w - 21.0 < STACK_BELOW {
+        ui.vertical(|ui| {
+            content(ui, true);
+            ui.add_space(8.0);
+            ui.set_max_width(full);
+            content(ui, false);
+        });
+        return;
+    }
     ui.horizontal_top(|ui| {
         ui.set_min_height(h);
         ui.vertical(|ui| {
