@@ -126,7 +126,7 @@ fn tool_list() -> Value {
         },
         {
             "name": "read_preset",
-            "description": "What a preset holds: its unit, tempo, each path's blocks with their knob values, footswitches, and each snapshot's differences.",
+            "description": "What a preset holds: its unit, tempo, each path's blocks with their knob values, footswitches, controllers (which knob an expression pedal, footswitch or MIDI CC moves, and over what range), and each snapshot's differences.",
             "inputSchema": {
                 "type": "object",
                 "properties": { "file": { "type": "string", "description": "Path from list_presets (relative to the library) or a full path" } },
@@ -230,7 +230,7 @@ fn tool_list() -> Value {
         },
         {
             "name": "pedal_read",
-            "description": "A preset on the pedal: a slot's, or with no slot the loaded one as it plays now (with unsaved changes). Blocks with their path and position, knob values as HX Edit shows them, the cab, footswitches, snapshots and which blocks each turns off, and the free positions.",
+            "description": "A preset on the pedal: a slot's, or with no slot the loaded one as it plays now (with unsaved changes). Blocks with their path and position, knob values as HX Edit shows them, the cab, footswitches, controllers (which knob or on/off an expression pedal, footswitch or MIDI CC moves, and over what range; an expression pedal on MIDI shows as its CC), snapshots and which blocks each turns off, and the free positions.",
             "inputSchema": { "type": "object", "properties": { "slot": slot.clone(), "setlist": setlist } },
             "annotations": { "readOnlyHint": true }
         },

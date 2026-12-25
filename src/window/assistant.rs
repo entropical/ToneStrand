@@ -241,6 +241,39 @@ pub(super) fn device_summary(preset: &DevicePreset, cat: &Catalog) -> Json {
             Some(format!("{} / {}", label(s), cat.param(model, c.index).0))
         })
         .collect();
+    // What expression pedals, footswitches and MIDI move (snapshots are `knobs_on_snapshots` above), with the range.
+    let controllers: Vec<Json> = preset
+        .controllers()
+        .into_iter()
+        .filter(|c| c.controller != fam.snapshots_ctrl)
+        .map(|c| {
+            let source = match crate::snapshots::Source::from_code(c.controller, fam) {
+                Some(crate::snapshots::Source::Midi) => format!("MIDI CC {}", c.cc),
+                Some(s) => s.label(),
+                None => format!("controller {}", c.controller),
+            };
+            let slot = slots.iter().find(|s| s.wire_block() == c.wire);
+            let mut e = json!({ "source": source });
+            let o = e.as_object_mut().expect("an object");
+            match (c.kind, slot) {
+                (0, Some(s)) => {
+                    let model = if c.cab { s.paired } else { s.model };
+                    let (knob, meta) = model.map(|m| cat.param(m, c.index)).unwrap_or((format!("Setting {}", c.index + 1), None));
+                    let shown = |v: &Value| v.as_f64().map(|x| crate::catalog::format_value(meta.as_ref(), x));
+                    o.insert("moves".into(), json!(format!("{} / {}{knob}", label(s), if c.cab { "cab " } else { "" })));
+                    o.insert("from".into(), json!(shown(&c.min)));
+                    o.insert("to".into(), json!(shown(&c.max)));
+                }
+                (2, Some(s)) => {
+                    o.insert("moves".into(), json!(format!("{} / on and off", label(s))));
+                }
+                _ => {
+                    o.insert("moves".into(), json!("a preset setting"));
+                }
+            }
+            e
+        })
+        .collect();
     let snapshots: Vec<Json> = names
         .iter()
         .enumerate()
@@ -261,6 +294,7 @@ pub(super) fn device_summary(preset: &DevicePreset, cat: &Catalog) -> Json {
         "snapshots": snapshots,
         "current_snapshot": preset.current_snapshot() + 1,
         "knobs_on_snapshots": on_snapshots,
+        "controllers": controllers,
     })
 }
 
@@ -1043,5 +1077,34 @@ mod tests {
         assert_eq!(status["connected"], false);
         assert!(ask(&mut app, "set", json!({ "position": 1, "on": true })).try_recv().unwrap().is_err());
         assert!(cmds.try_iter().next().is_none());
+    }
+
+    #[test]
+    fn a_pedal_presets_controllers_say_what_each_pedal_and_cc_moves() {
+        use crate::devpreset::Ctl;
+        let (mut app, _cmds, cat) = connected();
+        let DocKind::Device { preset, .. } = &mut app.docs[0].kind else { unreachable!() };
+        let fam = crate::snapshots::family_of_device(preset.guess_device());
+        // A pedal's document has a table of assignments, one row per controller number: the made-up one needs it too.
+        let rows = Value::Array(vec![Value::Array(Vec::new(), crate::msgpack::AUTO); 32], crate::msgpack::AUTO);
+        if let Value::Map(pairs, _) = &mut preset.tone {
+            match pairs.iter_mut().find(|(k, _)| k.as_i64() == Some(4)) {
+                Some((_, v)) => *v = rows,
+                None => pairs.push((Value::int(4), rows)),
+            }
+        }
+        let mut exp = Ctl::knob(1, 0, 0);
+        (exp.min, exp.max) = (Value::F32(0.0), Value::F32(1.0));
+        let mut midi = Ctl::knob(fam.midi_ctrl, 0, 2);
+        (midi.min, midi.max, midi.cc) = (Value::F32(0.2), Value::F32(0.8), 11);
+        preset.set_controllers(&[exp, midi]);
+        let v = device_summary(preset, &cat);
+        let c = v["controllers"].as_array().unwrap();
+        assert_eq!(c.len(), 2, "{v}");
+        assert_eq!(c[0]["source"], "EXP 1");
+        assert_eq!(c[0]["moves"], "1.1 Scream 808 / Gain");
+        assert_eq!((c[0]["from"].as_str(), c[0]["to"].as_str()), (Some("0.0"), Some("10.0")));
+        assert_eq!(c[1]["source"], "MIDI CC 11");
+        assert_eq!(c[1]["moves"], "1.1 Scream 808 / Level");
     }
 }

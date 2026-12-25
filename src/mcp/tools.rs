@@ -528,7 +528,30 @@ impl Tools {
                 json!({ "snapshot": i + 1, "name": name, "blocks_off": off, "knobs": values })
             })
             .collect();
+        // What expression pedals, footswitches and MIDI move (snapshot-controlled knobs are in each snapshot's knobs), with
+        // the range.
+        let controllers: Vec<Value> = snapshots::all_assignments(doc)
+            .into_iter()
+            .filter(|a| a.src != snapshots::Source::Snapshots)
+            .map(|a| {
+                let source = match (a.src, a.cc) {
+                    (snapshots::Source::Midi, Some(cc)) => format!("MIDI CC {cc}"),
+                    (s, _) => s.label(),
+                };
+                let number = self.number_of_block(doc, &a.block);
+                let meta = number.map(|n| self.knobs(n)).unwrap_or_default().into_iter().find(|k| k.0 == a.knob);
+                let name = meta.as_ref().map(|k| k.1.clone()).unwrap_or_else(|| a.knob.clone());
+                let param = meta.and_then(|k| k.2);
+                json!({
+                    "source": source,
+                    "moves": format!("{} / {name}", self.label(doc, &a.block)),
+                    "from": display::format_value(param.as_ref(), a.lo),
+                    "to": display::format_value(param.as_ref(), a.hi),
+                })
+            })
+            .collect();
         json!({
+            "controllers": controllers,
             "name": hlx::name(doc),
             "unit": crate::units::unit_name(device),
             "tempo": hlx::tempo(doc),

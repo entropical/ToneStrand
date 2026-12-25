@@ -169,3 +169,20 @@ fn edits_add_remove_replace_and_change_one_snapshot() {
     assert_eq!(snaps[1]["knobs"]["path 1 #4 Transistor Tape / Time"], "500 ms");
     assert_eq!(snaps[0]["knobs"]["path 1 #4 Transistor Tape / Time"], "420 ms");
 }
+
+#[test]
+fn a_preset_files_controllers_say_what_each_pedal_moves() {
+    let t = tools("controllers");
+    let p = call(&t, "create_preset", texas()).unwrap();
+    let file = std::path::PathBuf::from(p["saved_to"].as_str().unwrap());
+    let mut doc = crate::hlx::parse_text(&std::fs::read_to_string(&file).unwrap()).unwrap();
+    let delay = crate::hlx::blocks(&doc).into_iter().find(|b| b.model.contains("TransistorTape")).unwrap();
+    crate::snapshots::assign(&mut doc, &delay, "Mix", Some(crate::snapshots::Source::Exp(1)), 0.0, 0.5, None);
+    std::fs::write(&file, serde_json::to_vec(&doc).unwrap()).unwrap();
+    let back = call(&t, "read_preset", json!({ "file": p["saved_to"] })).unwrap();
+    let c = back["controllers"].as_array().unwrap();
+    assert_eq!(c.len(), 1, "{back}");
+    assert_eq!(c[0]["source"], "EXP 1");
+    assert_eq!(c[0]["moves"], "path 1 #3 Transistor Tape / Mix");
+    assert_eq!((c[0]["from"].as_str(), c[0]["to"].as_str()), (Some("0 %"), Some("50 %")));
+}
