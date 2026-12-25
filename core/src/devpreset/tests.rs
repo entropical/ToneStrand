@@ -1069,3 +1069,30 @@ fn writing_the_controllers_writes_how_many_there_are() {
     d.set_controllers(&[]);
     assert_eq!(count(&d), Some(0));
 }
+
+/// A delay's Trails (the value after its listed knobs) is only in the document once set: setting it adds it the way the pedal
+/// stores it (one more value, counted in field 2 but not field 3), and the document still encodes and reads back.
+#[test]
+fn setting_trails_on_a_delay_that_lacks_it_adds_it_as_the_pedal_does() {
+    use crate::devpreset::{block_slot, key};
+    let (_, pack) = crate::catalog::builtin().expect("a built-in catalog");
+    let cat = crate::catalog::Catalog::from_pack(pack).unwrap();
+    let delay = cat.number_of_symbol("HD2_DelaySimpleDelayMono").unwrap();
+    let (index, id, vt, _) = cat.hidden_value(delay).expect("a Simple Delay has Trails");
+    assert_eq!((id.as_str(), vt), ("@trails", 2));
+    let mut doc = DevicePreset::path_for_tests(vec![block_slot(&cat, delay, None, true, true)]);
+    let counts = |d: &DevicePreset| {
+        let c = d.tone.at(&[key::PATH0, key::SLOTS]).and_then(|s| s.as_array()).unwrap()[0].at(&[key::BODY, key::VALUES]).cloned().unwrap();
+        (c.get(2).and_then(Value::as_i64), c.get(3).and_then(Value::as_i64), c.get(4).and_then(Value::as_array).map(Vec::len))
+    };
+    assert_eq!(counts(&doc), (Some(index as i64), Some(index as i64), Some(index)), "no Trails yet");
+    doc.set_value(0, 0, index, Value::Bool(true));
+    assert_eq!(counts(&doc), (Some(index as i64 + 1), Some(index as i64), Some(index + 1)));
+    assert_eq!(doc.slots()[0].values[index], Value::Bool(true));
+    // Set again: replaced, not added twice; an index further on is left alone.
+    doc.set_value(0, 0, index, Value::Bool(false));
+    doc.set_value(0, 0, index + 3, Value::Bool(true));
+    assert_eq!(counts(&doc), (Some(index as i64 + 1), Some(index as i64), Some(index + 1)));
+    let back = DevicePreset::parse(&doc.encode_checked().unwrap()).unwrap();
+    assert_eq!(back.slots()[0].values[index], Value::Bool(false));
+}
