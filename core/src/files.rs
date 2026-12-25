@@ -166,6 +166,8 @@ pub fn copy_missing_report(from: &Path, to: &Path, skip: &dyn Fn(&Path) -> bool)
     let mut rep = CopyReport::default();
     let rd = match std::fs::read_dir(from) {
         Ok(rd) => rd,
+        // Nothing there to copy (on Android the private library is only made when it is needed): not a failure.
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return rep,
         Err(e) => {
             rep.failed.push((from.to_path_buf(), e.to_string()));
             return rep;
@@ -518,6 +520,17 @@ fn shell_recycle(path: &Path, full: &Path, extra: u16) -> std::io::Result<()> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn copying_from_a_folder_that_was_never_made_copies_nothing_and_fails_nothing() {
+        let base = std::env::temp_dir().join(format!("tonestrand-copy-missing-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        std::fs::create_dir_all(base.join("to")).unwrap();
+        let rep = copy_missing_report(&base.join("never-made"), &base.join("to"), &|_| false);
+        assert_eq!(rep.copied, 0);
+        assert!(rep.failed.is_empty(), "{:?}", rep.failed);
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
     use super::*;
 
     /// Moves a scratch file to the real Recycle Bin, so it is left out of normal runs:
