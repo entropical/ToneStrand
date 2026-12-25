@@ -1007,3 +1007,75 @@ fn loading_a_preset_reads_the_new_document_not_the_one_before_the_switch_finishe
     assert_eq!(docs.len(), 1);
     assert!(docs[0] == &new, "the live tab got the previous preset's document");
 }
+
+/// Run live commands through the pedal thread's loop; the events it sent.
+fn run_all(s: &mut Session, cmds: Vec<crate::device::Cmd>) -> Vec<Event> {
+    let (tx, rx) = std::sync::mpsc::channel();
+    for c in cmds {
+        tx.send(c).unwrap();
+    }
+    tx.send(crate::device::Cmd::Disconnect).unwrap();
+    let events = Mutex::new(Vec::new());
+    crate::device::run(s, &rx, &|e| events.lock().unwrap().push(e));
+    events.into_inner().unwrap()
+}
+
+/// A loaded preset holding one block, and another one to try in its place.
+fn two_presets() -> (crate::catalog::Catalog, crate::devpreset::DevicePreset, crate::devpreset::DevicePreset) {
+    use crate::devpreset::{block_slot, DevicePreset};
+    let cat = crate::catalog::Catalog::load(&crate::catalog::test_support::mini_hx_edit_dir()).unwrap();
+    let amp = cat.number_of_symbol("TS_TestAmp").unwrap();
+    let delay = cat.number_of_symbol("TS_TestDelayStereo").unwrap();
+    let loaded = DevicePreset::path_for_tests(vec![block_slot(&cat, amp, None, true, true)]);
+    let other = DevicePreset::path_for_tests(vec![block_slot(&cat, delay, None, true, true)]);
+    (cat, loaded, other)
+}
+
+fn no_slot_written(requests: &[(i64, Value)]) -> bool {
+    !requests.iter().any(|(o, _)| [op::WRITE_SLOT_NAMED, op::SAVE_PRESET].contains(o))
+}
+
+#[test]
+fn a_marker_is_answered_after_everything_sent_before_it() {
+    use crate::device::Cmd;
+    let (_, loaded, other) = two_presets();
+    let (mut s, _, _) = holding(loaded, |_| false);
+    let events = run_all(&mut s, vec![Cmd::AuditionDoc { doc: other.encode_checked().unwrap() }, Cmd::Marker(7)]);
+    let marker = events.iter().position(|e| matches!(e, Event::Marker(7))).expect("the marker is answered");
+    let done = events.iter().position(|e| matches!(e, Event::Done(_))).expect("the audition finished");
+    let doc = events.iter().position(|e| matches!(e, Event::Document { live: true, .. })).expect("the live preset was read again");
+    assert!(done < marker && doc < marker, "the marker comes last");
+}
+
+#[test]
+fn trying_a_pedal_preset_writes_the_edit_buffer_only() {
+    use crate::device::Cmd;
+    let (_, loaded, other) = two_presets();
+    let (mut s, shared, pedal) = holding(loaded, |_| false);
+    let events = run_all(&mut s, vec![Cmd::AuditionDoc { doc: other.encode_checked().unwrap() }]);
+    assert!(pedal.lock().unwrap().same_as(&other), "the pedal plays the preset tried");
+    let requests = shared.lock().unwrap().requests.clone();
+    assert!(no_slot_written(&requests), "nothing is stored in a slot");
+    assert!(events.iter().any(|e| matches!(e, Event::Done(m) if m.contains("not stored"))));
+    // Something that isn't a pedal document is refused, and the pedal keeps what it had.
+    let events = run_all(&mut s, vec![Cmd::AuditionDoc { doc: b"nonsense".to_vec() }]);
+    assert!(events.iter().any(|e| matches!(e, Event::Error(_))));
+    assert!(pedal.lock().unwrap().same_as(&other));
+}
+
+#[test]
+fn a_hlx_preset_that_cannot_be_converted_is_not_tried() {
+    use crate::device::Cmd;
+    // The made-up one-slot template is no layout `from_hlx` knows, so the conversion fails (the success path is
+    // `from_hlx` itself, shared with "Send to pedal" and checked on real presets).
+    let (cat, loaded, _) = two_presets();
+    let (mut s, shared, pedal) = holding(loaded.clone(), |_| false);
+    let json = crate::hlx::blank_for("Tried", 2162694);
+    let events = run_all(&mut s, vec![Cmd::AuditionHlx { json, cat: Arc::new(cat) }, Cmd::Marker(1)]);
+    assert!(events.iter().any(|e| matches!(e, Event::Error(m) if m.starts_with("Can't convert"))));
+    assert!(events.iter().any(|e| matches!(e, Event::Marker(1))), "the marker still answers after a failure");
+    let requests = shared.lock().unwrap().requests.clone();
+    assert!(!requests.iter().any(|(o, _)| *o == op::WRITE_EDIT_BUFFER), "nothing is sent");
+    assert!(no_slot_written(&requests));
+    assert!(pedal.lock().unwrap().same_as(&loaded));
+}

@@ -57,8 +57,9 @@ impl App {
             }
         }
         if !self.settings.confirm_pedal {
-            if let Some((_, cmd)) = self.confirm.take() {
+            if let Some((text, cmd)) = self.confirm.take() {
                 self.send(cmd);
+                self.assistant_confirmed(&text, true);
             }
         }
         self.ir_plan_window(ctx);
@@ -85,8 +86,11 @@ impl App {
                 },
             );
             match result {
-                Some(true) => self.send(cmd),
-                Some(false) => {}
+                Some(true) => {
+                    self.send(cmd);
+                    self.assistant_confirmed(&text, true);
+                }
+                Some(false) => self.assistant_confirmed(&text, false),
                 None => self.confirm = Some((text, cmd)),
             }
         }

@@ -6,6 +6,7 @@ pub mod editors;
 pub mod folders;
 pub mod icons;
 pub mod library;
+pub mod mcp;
 pub mod modelinfo;
 pub mod platform;
 pub use tonestrand_core::sha256;

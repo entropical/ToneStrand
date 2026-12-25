@@ -233,6 +233,7 @@ changes your presets. It is also a Bluetooth MIDI device for setlist apps.
 | [docs/HXTRA.md](docs/HXTRA.md) | HXtra firmware: how its snapshots 4-6 are stored and what ToneStrand shows |
 | [docs/FOLLOWING.md](docs/FOLLOWING.md) | Which changes made on the pedal show on the screen |
 | [docs/ANDROID.md](docs/ANDROID.md) | The Android app: building, what has been tried, releasing |
+| [docs/MCP.md](docs/MCP.md) | Making presets with an AI assistant: `tonestrand --mcp`, its tools and limits |
 | [AGENTS.md](AGENTS.md) | Working rules and checklists for coding agents (Claude, Antigravity, ...) |
 
 ## Status

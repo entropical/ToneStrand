@@ -4,7 +4,8 @@
 use crate::{boxes, catalog, devpreset, session, wire};
 
 /// The command-line tools (everything else opens the window).
-pub const CLI_FLAGS: [&str; 26] = [
+pub const CLI_FLAGS: [&str; 27] = [
+    "--mcp",
     "--export-catalog",
     "--export-focus",
     "--to-hlx",
@@ -187,6 +188,8 @@ Read and convert (nothing is written to a pedal):
   --export-focus <focus-view-xy-defaults folder> <focus folder> <version>  convert Helix Stadium Native's Focus mode tones into focus/<version>/ (writes files on this computer)
   --find-boxes                      look for ToneStrand Boxes for 6 seconds
   --screenshot <file.png>           open the window, save a picture of it and quit
+  --mcp                             serve the effects list and presets to an AI assistant (MCP, on standard input and output;
+                                    writes new .hlx files in the library's Claude folder only, never to the pedal)
 
 Lab tools (WRITE to the pedal; use a spare preset and keep a backup):
   --cc-raw <box address> <slot 0-12> <id> [arg1 .. arg6]  one Command Center slot of the loaded preset (edit buffer only)
@@ -229,6 +232,7 @@ const TOOLS: &[(&str, Tool)] = &[
     ("--hlx-check", hlx_check_tool),
     ("--list-models", |_, _| list_models_tool()),
     ("--find-boxes", |_, _| find_boxes_tool()),
+    ("--mcp", |_, _| crate::mcp::serve()),
 ];
 
 /// Run the tool named in `args`, if any. Returns true when one ran (the program then exits).

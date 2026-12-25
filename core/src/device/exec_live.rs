@@ -72,6 +72,24 @@ pub(super) fn live_ops(s: &mut Session, send: &dyn Fn(Event), cmd: Cmd) -> Resul
             read_live(s, send)?;
             send(Event::Done("Changed on the pedal (Save on pedal keeps it)".into()));
         }
+        Cmd::AuditionHlx { json, cat } => {
+            send(Event::Busy("Converting the .hlx preset...".into()));
+            let template = crate::devpreset::DevicePreset::parse(&s.read_current().map_err(|e| e.to_string())?)?;
+            let (doc, notes) =
+                crate::devpreset::DevicePreset::from_hlx(&template, &json, &cat).map_err(|e| format!("Can't convert it: {e}"))?;
+            s.write_edit_buffer(doc.encode_checked()?).map_err(|e| e.to_string())?;
+            for n in notes {
+                send(Event::Info(n));
+            }
+            read_live(s, send)?;
+            send(Event::Done("On the pedal to try (not stored: Save on pedal keeps it)".into()));
+        }
+        Cmd::AuditionDoc { doc } => {
+            // `write_edit_buffer` checks it is a pedal document and encodes it through `encode_checked`.
+            s.write_edit_buffer(doc).map_err(|e| e.to_string())?;
+            read_live(s, send)?;
+            send(Event::Done("On the pedal to try (not stored: Save on pedal keeps it)".into()));
+        }
         Cmd::CopySnapshot { from, to, keep_name } => {
             send(Event::Busy("Copying the snapshot...".into()));
             s.copy_snapshot(from, to, &keep_name).map_err(|e| e.to_string())?;

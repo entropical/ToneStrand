@@ -20,6 +20,7 @@ use crate::theme::{self, *};
 use crate::wire::{self, UsbPedal};
 use std::sync::Arc;
 
+mod assistant;
 mod backups;
 mod bars;
 mod cards;
@@ -156,6 +157,7 @@ impl eframe::App for App {
         self.poll_scan();
         self.tones.poll_scan();
         self.poll(ctx);
+        self.poll_assistant(ctx);
         self.auto_pick();
         // The hidden Tests page.
         if !cfg!(target_os = "android") && ctx.input_mut(|i| i.consume_key(egui::Modifiers::CTRL | egui::Modifiers::SHIFT, egui::Key::T)) {
@@ -209,6 +211,7 @@ impl eframe::App for App {
                 self.settings.save();
             }
         }
+        self.stop_assistant();
         // Let a write in progress finish (the thread takes Disconnect after its current
         // command) rather than cutting it off when the program exits.
         if let Some(link) = &mut self.link {

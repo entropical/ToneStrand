@@ -251,6 +251,19 @@ pub enum Cmd {
     },
     /// The hidden Tests page's careful run of every operation.
     SelfTest(crate::selftest::Plan),
+    /// Put a .hlx preset into the pedal's edit buffer to try it, converted with the loaded preset as the template.
+    /// Nothing is stored in a slot (switching presets drops it; Save on pedal keeps it).
+    AuditionHlx {
+        json: serde_json::Value,
+        cat: std::sync::Arc<crate::catalog::Catalog>,
+    },
+    /// Put a pedal preset document into the pedal's edit buffer to try it. Nothing is stored in a slot.
+    AuditionDoc {
+        doc: Vec<u8>,
+    },
+    /// Does nothing but answer `Event::Marker` with the same number: the commands are run in order, so its answer says
+    /// that everything sent before it has been done (an assistant waits for it).
+    Marker(u64),
     Disconnect,
 }
 
@@ -261,6 +274,8 @@ pub enum Purpose {
     /// A copy nobody asked for with an edit: the unit changed, or the link was picked up again. Always shown.
     Follow,
     SaveToFile,
+    /// A slot read for an AI assistant: handed to it, never opened as a tab.
+    Peek,
 }
 
 pub enum Event {
@@ -320,6 +335,8 @@ pub enum Event {
     TestDone {
         failures: usize,
     },
+    /// The answer to `Cmd::Marker`: every command sent before it has been done.
+    Marker(u64),
 }
 
 impl Cmd {
@@ -361,6 +378,8 @@ impl Cmd {
                 | Cmd::UnassignController { .. }
                 | Cmd::AssignFootswitch { .. }
                 | Cmd::UnassignFootswitch { .. }
+                | Cmd::AuditionHlx { .. }
+                | Cmd::AuditionDoc { .. }
         )
     }
 }

@@ -209,6 +209,8 @@ pub struct App {
     pub(super) storage_epoch: u64,
     /// Android: the shared folder last used (its backups stay listed on the private library).
     pub(super) last_shared: Option<PathBuf>,
+    /// AI assistants using the pedal through this window (`tonestrand --mcp`).
+    pub(super) assistant: assistant::Assistant,
 }
 
 /// The hidden Tests page (Ctrl+Shift+T).

@@ -87,6 +87,11 @@ pub struct Settings {
     pub trusted_hosts: BTreeMap<String, Vec<String>>,
     /// The publishable TONE3000 client ID to use instead of the one ToneStrand ships with (empty: the shipped one).
     pub tone3000_client_id: String,
+    /// AI assistants (`tonestrand --mcp`) may use the connected pedal through this window: read its presets, load one,
+    /// change the loaded preset and try presets in its edit buffer. Off until the person turns it on.
+    pub assistant_live: bool,
+    /// ...and also store presets in the pedal's slots (save, write, rename, copy, move, swap; each slot backed up first).
+    pub assistant_writes: bool,
 }
 
 impl Default for Settings {
@@ -133,6 +138,8 @@ impl Default for Settings {
             editor_layout: 0,
             trusted_hosts: BTreeMap::new(),
             tone3000_client_id: String::new(),
+            assistant_live: false,
+            assistant_writes: false,
         }
     }
 }

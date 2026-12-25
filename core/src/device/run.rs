@@ -98,6 +98,10 @@ pub(crate) fn run(s: &mut Session, rx: &Receiver<Cmd>, send: &dyn Fn(Event)) {
 fn execute(s: &mut Session, send: &dyn Fn(Event), st: &mut LinkState, cmd: Cmd) -> Result<(), String> {
     match cmd {
         Cmd::Disconnect => Ok(()), // handled by the loop
+        Cmd::Marker(id) => {
+            send(Event::Marker(id));
+            Ok(())
+        }
         c @ (Cmd::Refresh
         | Cmd::Presets(_)
         | Cmd::Select(..)
@@ -124,7 +128,9 @@ fn execute(s: &mut Session, send: &dyn Fn(Event), st: &mut LinkState, cmd: Cmd) 
         | Cmd::RenameSnapshot { .. }
         | Cmd::RestoreBlock { .. }
         | Cmd::SetSetting { .. }
-        | Cmd::CopySnapshot { .. }) => live_ops(s, send, c),
+        | Cmd::CopySnapshot { .. }
+        | Cmd::AuditionHlx { .. }
+        | Cmd::AuditionDoc { .. }) => live_ops(s, send, c),
         c @ (Cmd::SetCommandValues { .. }
         | Cmd::SetMomentary { .. }
         | Cmd::SetCommand { .. }

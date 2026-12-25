@@ -248,6 +248,7 @@ impl App {
             shared_failed: None,
             storage_epoch: 0,
             last_shared: None,
+            assistant: Default::default(),
         }
     }
 }

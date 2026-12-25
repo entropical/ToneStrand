@@ -94,6 +94,7 @@ synced (OneDrive) or the exe is still running: close `tonestrand.exe` and build 
 | Library / IRs / Settings / Tests pages | `window/library_page.rs`, `window/irs.rs`, `window/settings.rs`, `window/tests_page.rs` |
 | Restore from a slot backup (`Pedal backups`), window-wide shortcuts, drag and drop | `window/backups.rs`, `window/shortcuts.rs`, `window/drop.rs` |
 | Command-line tools | `cli/` (`mod.rs`: flag list, help, dispatch, shared helpers; `checks.rs`, `convert.rs`, `command_center.rs`, `connect.rs`, `write.rs`) |
+| AI assistant tools (`--mcp`) | `mcp/` (`mod.rs`: protocol, tool schemas, instructions; `tools.rs`: the file tools; `pedal.rs`: the pedal tools, a client of the window; `tests.rs`), `window/assistant.rs` (the window's bridge: server, requests, `Cmd::Marker`), `docs/MCP.md` |
 | A pedal operation | `core/src/session.rs` (request), `core/src/device/cmd.rs` (Cmd/Event), `core/src/device/exec_*.rs` (running it), `core/src/proto.rs` (opcode) |
 | Pedal document fields | `core/src/devpreset.rs` (+ `docs/FILE_FORMATS.md`) |
 | `.hlx` editing | `core/src/hlx/` (`mod.rs` reading; `blocks.rs`, `splits.rs`, `lanes.rs`, `routing.rs`, `documents.rs`), `core/src/snapshots.rs`, `core/src/units.rs`, `controllers.rs` (drawing) |
@@ -129,6 +130,9 @@ synced (OneDrive) or the exe is still running: close `tonestrand.exe` and build 
   measured on every unit).
 - `.hlx` → pedal conversion uses the loaded preset as the template; units other than the
   HX Stomp haven't been tried.
+
+- The assistant bridge (`window/assistant.rs`, `pedal_` MCP tools) is tested against `Link::for_tests` and the fake pedal
+  (`Cmd::Marker`, `Cmd::AuditionHlx`/`AuditionDoc`), not yet on a real pedal.
 
 ## Ideas queued by the owner
 

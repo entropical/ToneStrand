@@ -5,7 +5,9 @@ use super::*;
 
 impl App {
     pub(in crate::window) fn on_event(&mut self, e: Event) {
+        self.assistant_observe(&e);
         match e {
+            Event::Marker(id) => self.assistant_marker(id),
             Event::ProductId(pid) => self.product_id = Some(pid),
             Event::Connected(name) => self.on_connected(name),
             Event::Failed(why) => self.on_failed(why),
@@ -261,6 +263,11 @@ impl App {
     }
 
     fn on_document(&mut self, setlist: i64, index: i64, live: bool, purpose: Purpose, blob: Option<Vec<u8>>) {
+        // A slot read for an AI assistant goes to it, not into a tab.
+        if purpose == Purpose::Peek {
+            self.busy = None;
+            return self.assistant_peeked(setlist, index, blob);
+        }
         // Edits sent in a row each bring a copy of the loaded preset back; only the last one is current.
         // An older copy would put the state from before the newest edit back on screen.
         if live && purpose == Purpose::Edit && !self.refresh.arrived(std::time::Instant::now()) {

@@ -420,6 +420,25 @@ impl App {
                 }
             }
         });
+        ui.add_space(10.0);
+        theme::card(ui, |ui| {
+            theme::section_help(
+                ui,
+                "AI assistants",
+                "An assistant such as Claude, set up with ToneStrand's MCP server (tonestrand --mcp), can use the pedal through this \
+                 window while it is open and connected. You see everything it does here. Trying presets and changing the loaded \
+                 one only touch the pedal's edit buffer, as the editor does; storing in a slot is a separate choice, asks first when \
+                 \"Ask before writing to a slot\" is on (General), and backs the slot up first.",
+            );
+            changed |=
+                ui.checkbox(&mut self.settings.assistant_live, "Let assistants read the pedal and change the loaded preset").changed();
+            ui.add_enabled_ui(self.settings.assistant_live, |ui| {
+                changed |= ui.checkbox(&mut self.settings.assistant_writes, "...and store presets in its slots").changed();
+            });
+            if let Some(why) = &self.assistant_failed() {
+                ui.label(RichText::new(format!("Could not start: {why}")).color(bad()));
+            }
+        });
         if changed {
             self.settings.save();
         }
