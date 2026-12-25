@@ -76,11 +76,11 @@ impl Tools {
     }
 
     pub fn pedal_load(&self, a: &Value) -> Reply {
-        ask("load", pick(a, &["setlist", "slot"]))
+        ask("load", pick(a, &["setlist", "slot", "discard_changes"]))
     }
 
     pub fn pedal_set(&self, a: &Value) -> Reply {
-        ask("set", pick(a, &["path", "position", "on", "knobs", "cab_knobs", "per_snapshot"]))
+        ask("set", pick(a, &["path", "position", "on", "knobs", "cab_knobs", "per_snapshot", "footswitch", "controller"]))
     }
 
     pub fn pedal_snapshot(&self, a: &Value) -> Reply {
@@ -123,7 +123,11 @@ impl Tools {
 
     pub fn pedal_try(&self, a: &Value) -> Reply {
         let file = a.get("file").and_then(Value::as_str).ok_or("\"file\" is required")?;
-        ask("audition", Value::Object(self.payload(file)?))
+        let mut args = self.payload(file)?;
+        if let Some(d) = a.get("discard_changes") {
+            args.insert("discard_changes".into(), d.clone());
+        }
+        ask("audition", Value::Object(args))
     }
 
     pub fn pedal_save(&self, a: &Value) -> Reply {

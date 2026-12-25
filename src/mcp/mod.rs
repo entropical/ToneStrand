@@ -54,7 +54,10 @@ Settings > Pedal > AI assistants turned on; pedal_status says what is allowed. E
 - Playing: pedal_load loads a slot. pedal_set, pedal_block and pedal_snapshot change the LOADED preset in the pedal's edit \
 buffer only: the person hears it at once and nothing is stored. Blocks are named by path and position, as pedal_read \
 shows them. A knob not on snapshots has one value for every snapshot: to change it in the current snapshot alone, \
-pass per_snapshot. pedal_try puts a preset file on the pedal to hear (edit buffer only).
+pass per_snapshot. Whether snapshot changes survive picking another snapshot is the pedal's own Snapshot Edits setting \
+(Recall or Discard), which these tools can't read: save before switching, or ask. pedal_set also sets a block's \
+footswitch and puts a knob on an expression pedal, footswitch or MIDI CC with its range; pedal_read lists what each \
+controller moves. pedal_try puts a preset file on the pedal to hear (edit buffer only).
 - To rework a pedal preset as a file: pedal_copy_to_library, then edit_preset, then pedal_try.
 - Storing (pedal_save, pedal_write, pedal_rename, pedal_slots) needs its own setting; ToneStrand backs each slot up first and \
 usually asks the person to confirm in its window. Only store when the person asked for it, and say which slot.";
@@ -242,13 +245,13 @@ fn tool_list() -> Value {
         },
         {
             "name": "pedal_load",
-            "description": "Load a slot's preset on the pedal (what the person hears changes). Unsaved changes to the preset loaded before are dropped by the pedal.",
-            "inputSchema": { "type": "object", "properties": { "slot": slot.clone(), "setlist": setlist }, "required": ["slot"] },
+            "description": "Load a slot's preset on the pedal (what the person hears changes). Unsaved changes to the preset loaded before are dropped by the pedal: when changes made with these tools are not saved, it refuses unless discard_changes is true (ask the person first, or pedal_save).",
+            "inputSchema": { "type": "object", "properties": { "slot": slot.clone(), "setlist": setlist, "discard_changes": { "type": "boolean" } }, "required": ["slot"] },
             "annotations": { "destructiveHint": false }
         },
         {
             "name": "pedal_set",
-            "description": "Change a block of the LOADED preset now (edit buffer only; nothing stored): on/off, knobs, its cab's knobs. With per_snapshot, knobs not yet on snapshots are put on them first, so the change belongs to the current snapshot alone.",
+            "description": "Change a block of the LOADED preset now (edit buffer only; nothing stored): on/off, knobs, its cab's knobs, the footswitch that turns it on and off, and a knob's controller (expression pedal, footswitch or MIDI CC, with its range). With per_snapshot, knobs not yet on snapshots are put on them first, so the change belongs to the current snapshot alone. The pedal's global Snapshot Edits setting decides what happens to snapshot changes when another snapshot is picked: with \"Discard\" they are lost, so pedal_save before switching snapshots (or tell the person).",
             "inputSchema": {
                 "type": "object",
                 "properties": {
@@ -257,7 +260,20 @@ fn tool_list() -> Value {
                     "on": { "type": "boolean" },
                     "knobs": knobs,
                     "cab_knobs": knobs,
-                    "per_snapshot": { "type": "boolean", "description": "Only the current snapshot gets the new knob values" }
+                    "per_snapshot": { "type": "boolean", "description": "Only the current snapshot gets the new knob values" },
+                    "footswitch": { "type": "integer", "description": "The footswitch that turns this block on and off, from 1 (0 takes it off)" },
+                    "controller": {
+                        "type": "object",
+                        "description": "Put one knob on a controller, change its range, or take it off",
+                        "properties": {
+                            "knob": { "type": "string" },
+                            "source": { "type": "string", "description": "EXP 1, EXP 2, FS 3, MIDI CC 11, or none" },
+                            "from": { "type": ["number", "string"], "description": "The knob's value at the heel / off end, as HX Edit shows it" },
+                            "to": { "type": ["number", "string"], "description": "The value at the toe / on end" },
+                            "cab": { "type": "boolean", "description": "The block's cab's knob" }
+                        },
+                        "required": ["knob", "source"]
+                    }
                 },
                 "required": ["position"]
             },
@@ -296,7 +312,7 @@ fn tool_list() -> Value {
         {
             "name": "pedal_try",
             "description": "Put a preset file (.hlx, converted with the loaded preset as template, or .hxpreset) on the pedal to hear it now, in place of the loaded preset's sound. Edit buffer only: nothing is stored; loading another preset drops it.",
-            "inputSchema": { "type": "object", "properties": { "file": file.clone() }, "required": ["file"] },
+            "inputSchema": { "type": "object", "properties": { "file": file.clone(), "discard_changes": { "type": "boolean", "description": "Needed when changes made with these tools to the loaded preset are not saved" } }, "required": ["file"] },
             "annotations": { "destructiveHint": false }
         },
         {

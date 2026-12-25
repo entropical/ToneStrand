@@ -33,8 +33,8 @@ enum Then {
     Done,
     /// The preset list of this setlist.
     Presets(i64),
-    /// A slot's preset (`Purpose::Peek`); also as .hlx when `hlx`.
-    Slot { setlist: i64, index: i64, hlx: bool },
+    /// A slot's preset (`Purpose::Peek`); also as .hlx when `hlx`. `loaded` is the preset loaded when it was asked for.
+    Slot { setlist: i64, index: i64, hlx: bool, loaded: Option<(i64, i64)> },
     /// The loaded preset as the window now has it.
     Live,
 }
@@ -50,6 +50,20 @@ struct Pending {
     notes: Vec<String>,
     peeked: Option<Option<Vec<u8>>>,
     since: Instant,
+    /// Controller ranges and CC numbers to put in the window's copy once the pedal has done the request (it sends no fresh
+    /// copy after a range change).
+    fixes: Vec<CtlFix>,
+}
+
+/// A controller's range or CC as sent to the pedal: (wire, cab, knob, from, to, cc).
+#[derive(Clone)]
+struct CtlFix {
+    wire: i64,
+    cab: bool,
+    index: usize,
+    min: Option<Value>,
+    max: Option<Value>,
+    cc: Option<i64>,
 }
 
 #[derive(Default)]
@@ -60,6 +74,11 @@ pub(super) struct Assistant {
     file: Option<PathBuf>,
     /// The bridge could not start (the reason); not tried again until the setting is turned off and on.
     failed: Option<String>,
+    /// Controller fixes of the request being handled, for its `Pending`.
+    next_fixes: Vec<CtlFix>,
+    /// The assistant has changed the loaded preset (edit buffer) since it was loaded or saved: loading another one, or
+    /// trying a file in its place, would throw that away, so it must say it means to.
+    edited_live: bool,
 }
 
 /// A request handled at once, or one that waits for the pedal.
@@ -162,6 +181,34 @@ fn typed(old: &Value, x: f64) -> Value {
         Value::Bool(_) => Value::Bool(x >= 0.5),
         _ => Value::F64(x),
     }
+}
+
+/// A controller named by a person or an assistant: "EXP 1", "FS 3", "MIDI CC 11", or "none" (None). The controller's number,
+/// and the CC for MIDI.
+fn parse_source(text: &str, fam: crate::snapshots::Family) -> Result<Option<(i64, Option<i64>)>, String> {
+    use crate::snapshots::Source;
+    let t: String = text.to_ascii_lowercase().chars().filter(|c| !c.is_whitespace()).collect();
+    let num = |s: &str| s.parse::<i64>().ok();
+    let bad = || format!("source is EXP 1 to {}, FS 1 to {}, MIDI CC 0 to 127, or none (not {text})", fam.exp_count, fam.fs_count);
+    if matches!(t.as_str(), "none" | "off" | "") {
+        return Ok(None);
+    }
+    for p in ["expression", "exp"] {
+        if let Some(n) = t.strip_prefix(p).and_then(num) {
+            return if (1..=fam.exp_count).contains(&n) { Ok(Some((Source::Exp(n).code(fam), None))) } else { Err(bad()) };
+        }
+    }
+    for p in ["footswitch", "fs"] {
+        if let Some(n) = t.strip_prefix(p).and_then(num) {
+            return if (1..=fam.fs_count).contains(&n) { Ok(Some((Source::Footswitch(n).code(fam), None))) } else { Err(bad()) };
+        }
+    }
+    for p in ["midicc", "cc", "midi"] {
+        if let Some(n) = t.strip_prefix(p).and_then(num) {
+            return if (0..=127).contains(&n) { Ok(Some((Source::Midi.code(fam), Some(n)))) } else { Err(bad()) };
+        }
+    }
+    Err(bad())
 }
 
 // -------------------------------------------------------------- summaries ---
@@ -354,6 +401,12 @@ impl App {
 
     /// See an event on its way: the errors and messages belong to the oldest request waiting for the pedal.
     pub(super) fn assistant_observe(&mut self, e: &Event) {
+        // Another preset loaded (here or on the pedal): the assistant's unsaved changes went with the one before.
+        if let Event::Current(sl, idx, _) = e {
+            if self.current.as_ref().is_some_and(|c| (c.0, c.1) != (*sl, *idx)) {
+                self.assistant.edited_live = false;
+            }
+        }
         if let Event::Disconnected(why) | Event::Failed(why) = e {
             for p in self.assistant.pending.drain(..) {
                 let _ = p.reply.send(Err(format!("the pedal disconnected: {why}")));
@@ -385,6 +438,27 @@ impl App {
     pub(super) fn assistant_marker(&mut self, id: u64) {
         let Some(at) = self.assistant.pending.iter().position(|p| p.marker == Some(id)) else { return };
         let p = self.assistant.pending.remove(at);
+        if p.errors.is_empty() && !p.fixes.is_empty() {
+            if let Some(li) = self.live_index() {
+                if let DocKind::Device { preset, .. } = &mut self.docs[li].kind {
+                    let mut list = preset.controllers();
+                    for f in &p.fixes {
+                        if let Some(c) = list.iter_mut().find(|c| c.kind == 0 && c.wire == f.wire && c.cab == f.cab && c.index == f.index) {
+                            if let Some(v) = &f.min {
+                                c.min = v.clone();
+                            }
+                            if let Some(v) = &f.max {
+                                c.max = v.clone();
+                            }
+                            if let Some(cc) = f.cc {
+                                c.cc = cc;
+                            }
+                        }
+                    }
+                    preset.set_controllers(&list);
+                }
+            }
+        }
         let result = if !p.errors.is_empty() {
             Err(p.errors.join("; "))
         } else {
@@ -397,8 +471,20 @@ impl App {
                     }
                     v
                 }),
-                Then::Slot { setlist, index, hlx } => match p.peeked {
-                    Some(Some(blob)) => self.assistant_slot_summary(setlist, index, &blob, hlx),
+                Then::Slot { setlist, index, hlx, loaded } => match p.peeked {
+                    Some(Some(blob)) => self.assistant_slot_summary(setlist, index, &blob, hlx).map(|mut v| {
+                        // Reading a slot never loads it; if the pedal moved to another preset meanwhile, say so.
+                        let now = self.current.as_ref().map(|c| (c.0, c.1));
+                        if now != loaded {
+                            v.as_object_mut().expect("an object").insert(
+                                "note".into(),
+                                json!(
+                                    "the pedal changed which preset is loaded while this was read (someone or something else switched it)"
+                                ),
+                            );
+                        }
+                        v
+                    }),
                     Some(None) => Err(format!("{} is empty", slot_label(index.max(0) as usize))),
                     None => Err("the pedal sent no preset".into()),
                 },
@@ -433,6 +519,7 @@ impl App {
     fn assistant_request(&mut self, r: Request) {
         let step = self.assistant_step(&r.op, &r.args);
         let asked = self.confirm.as_ref().map(|c| c.0.clone());
+        let fixes = std::mem::take(&mut self.assistant.next_fixes);
         let pending = |then, marker, asked| Pending {
             marker,
             asked,
@@ -442,6 +529,7 @@ impl App {
             notes: Vec::new(),
             peeked: None,
             since: Instant::now(),
+            fixes: fixes.clone(),
         };
         match step {
             Step::Now(result) => {
@@ -599,12 +687,15 @@ impl App {
                 }
                 self.connected_now()?;
                 let (sl, index) = (self.setlist_arg(a), self.slot_arg(a, "slot")?);
+                let loaded = self.current.as_ref().map(|c| (c.0, c.1));
                 self.send(Cmd::FetchSlot { setlist: sl, index, purpose: Purpose::Peek });
-                Ok(Step::Wait(Then::Slot { setlist: sl, index, hlx }))
+                Ok(Step::Wait(Then::Slot { setlist: sl, index, hlx, loaded }))
             }
             "load" => {
                 self.connected_now()?;
+                self.unsaved_guard(a)?;
                 let (sl, index) = (self.setlist_arg(a), self.slot_arg(a, "slot")?);
+                self.assistant.edited_live = false;
                 self.note(LogLevel::Info, format!("An AI assistant loads {}", slot_label(index as usize)));
                 self.send(Cmd::Select(sl, index));
                 Ok(Step::Wait(Then::Live))
@@ -612,11 +703,13 @@ impl App {
             "set" => {
                 self.connected_now()?;
                 self.assistant_set(a)?;
+                self.assistant.edited_live = true;
                 Ok(Step::Wait(Then::Live))
             }
             "block" => {
                 self.connected_now()?;
                 self.assistant_block(a)?;
+                self.assistant.edited_live = true;
                 Ok(Step::Wait(Then::Live))
             }
             "snapshot" => {
@@ -636,7 +729,9 @@ impl App {
             }
             "audition" => {
                 self.connected_now()?;
+                self.unsaved_guard(a)?;
                 let cmd = self.preset_payload(a)?;
+                self.assistant.edited_live = true;
                 self.note(LogLevel::Info, "An AI assistant put a preset on the pedal to try (not stored)");
                 self.send(match cmd {
                     Payload::Hlx(json, cat) => Cmd::AuditionHlx { json, cat },
@@ -650,6 +745,7 @@ impl App {
                 let (sl, index, name) = self.current.clone().ok_or("no preset is loaded")?;
                 let name = a.get("name").and_then(Json::as_str).map(str::to_owned).unwrap_or(name);
                 let cmd = Cmd::SaveCurrent { setlist: sl, index, name: name.clone(), backup: self.backup_dir() };
+                self.assistant.edited_live = false;
                 let text = format!(
                     "Save the loaded preset into {} as \"{name}\"? What the slot holds now is backed up first.",
                     slot_label(index.max(0) as usize)
@@ -706,6 +802,17 @@ impl App {
             }
             other => Err(format!("unknown request {other}")),
         }
+    }
+
+    /// Loading a preset, or trying a file in the loaded one's place, throws away the loaded preset's unsaved changes: refused
+    /// when the assistant made some, unless it says `discard_changes`.
+    fn unsaved_guard(&self, a: &Json) -> Result<(), String> {
+        if self.assistant.edited_live && !a.get("discard_changes").and_then(Json::as_bool).unwrap_or(false) {
+            return Err("the loaded preset has changes made here that are not saved, and this would throw them away: save them first \
+                        (pedal_save) or pass discard_changes: true"
+                .into());
+        }
+        Ok(())
     }
 
     fn live_snapshot_arg(&self, a: &Json) -> Result<usize, String> {
@@ -817,8 +924,76 @@ impl App {
             cmds.push(Cmd::SnapshotKnobs { block: wire, controller, indices: onto_snapshots });
         }
         cmds.extend(knob_cmds);
+        let fam = crate::snapshots::family_of_device(preset.guess_device());
+        // The block's on/off on a footswitch (0 none), as the block panel's footswitch choice does.
+        if let Some(fs) = a.get("footswitch").and_then(Json::as_i64) {
+            if !(0..=fam.fs_count).contains(&fs) {
+                return Err(format!("footswitch is 1 to {} (0 takes it off)", fam.fs_count));
+            }
+            let current = preset.block_footswitch(wire);
+            let label = s.model.map(|m| cat.model_name(m)).unwrap_or_default();
+            preset.set_block_footswitch(wire, (fs > 0).then_some(fs as usize), &label, s.enabled.unwrap_or(true));
+            if let Some(old) = current {
+                cmds.push(Cmd::UnassignFootswitch { block: wire, fs: old as i64 });
+            }
+            if fs > 0 {
+                cmds.push(Cmd::AssignFootswitch { block: wire, fs });
+            }
+        }
+        // A knob on an expression pedal, a footswitch or a MIDI CC, with its range, as the Controllers card does.
+        if let Some(c) = a.get("controller") {
+            let cab = c.get("cab").and_then(Json::as_bool).unwrap_or(false);
+            let model = if cab { s.paired.ok_or("this block has no cab of its own")? } else { s.model.ok_or("no effect here")? };
+            let values = if cab { preset.paired_values(s.path, s.position) } else { s.values.clone() };
+            let name = c.get("knob").and_then(Json::as_str).ok_or("controller needs \"knob\"")?;
+            let k = crate::mcp::norm(name);
+            let (vi, meta) = (0..values.len())
+                .map(|i| (i, cat.param(model, i)))
+                .find(|(_, (n, m))| crate::mcp::norm(n) == k || m.as_ref().is_some_and(|m| crate::mcp::norm(&m.id) == k))
+                .map(|(i, (_, m))| (i, m))
+                .ok_or_else(|| format!("{} has no knob \"{name}\"", cat.model_name(model)))?;
+            let source = c.get("source").and_then(Json::as_str).ok_or("controller needs \"source\": EXP 1, FS 3, MIDI CC 11 or none")?;
+            let existing = preset.controllers().into_iter().find(|x| x.kind == 0 && x.wire == wire && x.index == vi && x.cab == cab);
+            match parse_source(source, fam)? {
+                None => {
+                    if existing.is_none() {
+                        return Err(format!("{name} is on no controller"));
+                    }
+                    cmds.push(Cmd::UnassignController { block: wire, cab, index: vi as i64 });
+                }
+                Some((code, cc)) => {
+                    if existing.as_ref().is_some_and(|x| x.controller != code) {
+                        cmds.push(Cmd::UnassignController { block: wire, cab, index: vi as i64 });
+                    }
+                    if existing.as_ref().is_none_or(|x| x.controller != code) {
+                        let first_cc = if code == fam.midi_ctrl { 1 } else { 4 };
+                        cmds.push(Cmd::AssignController { block: wire, cab, index: vi as i64, controller: code, cc: first_cc });
+                    }
+                    let old = values.get(vi).cloned().unwrap_or(Value::F32(0.0));
+                    let bound = |key: &str| -> Result<Option<Value>, String> {
+                        match c.get(key) {
+                            None => Ok(None),
+                            Some(v) => crate::mcp::raw_value(meta.as_ref(), v)
+                                .map(|raw| Some(typed(&old, raw)))
+                                .ok_or_else(|| format!("{name}: {v} is not a value it takes")),
+                        }
+                    };
+                    let (min, max) = (bound("from")?, bound("to")?);
+                    if let Some(v) = &min {
+                        cmds.push(Cmd::ControllerBound { max: false, block: wire, cab, index: vi as i64, value: v.clone() });
+                    }
+                    if let Some(v) = &max {
+                        cmds.push(Cmd::ControllerBound { max: true, block: wire, cab, index: vi as i64, value: v.clone() });
+                    }
+                    if let Some(cc) = cc {
+                        cmds.push(Cmd::ControllerCc { block: wire, cab, index: vi as i64, cc });
+                    }
+                    self.assistant.next_fixes.push(CtlFix { wire, cab, index: vi, min, max, cc });
+                }
+            }
+        }
         if cmds.is_empty() {
-            return Err("nothing to change: give \"on\", \"knobs\" or \"cab_knobs\"".into());
+            return Err("nothing to change: give \"on\", \"knobs\", \"cab_knobs\", \"footswitch\" or \"controller\"".into());
         }
         self.docs[li].dirty = true;
         for c in cmds {
@@ -1106,5 +1281,79 @@ mod tests {
         assert_eq!((c[0]["from"].as_str(), c[0]["to"].as_str()), (Some("0.0"), Some("10.0")));
         assert_eq!(c[1]["source"], "MIDI CC 11");
         assert_eq!(c[1]["moves"], "1.1 Scream 808 / Level");
+    }
+
+    #[test]
+    fn controllers_are_named_as_people_say_them() {
+        let fam = crate::snapshots::family_of_device(2162694);
+        assert_eq!(parse_source("EXP 1", fam), Ok(Some((1, None))));
+        assert_eq!(parse_source("expression 2", fam), Ok(Some((2, None))));
+        assert_eq!(parse_source("MIDI CC 11", fam), Ok(Some((fam.midi_ctrl, Some(11)))));
+        assert_eq!(parse_source("cc 4", fam), Ok(Some((fam.midi_ctrl, Some(4)))));
+        assert_eq!(parse_source("FS 3", fam), Ok(Some((fam.fs_first + 2, None))));
+        assert_eq!(parse_source("none", fam), Ok(None));
+        assert!(parse_source("EXP 9", fam).is_err());
+        assert!(parse_source("CC 200", fam).is_err());
+        assert!(parse_source("pedal", fam).is_err());
+    }
+
+    #[test]
+    fn a_blocks_footswitch_and_a_knobs_controller_go_to_the_pedal_as_the_editor_sends_them() {
+        let (mut app, cmds, _) = connected();
+        let _ = ask(&mut app, "set", json!({ "position": 1, "footswitch": 2 }));
+        let (sent, _) = marker_sent(&cmds);
+        assert!(matches!(sent[0], Cmd::AssignFootswitch { block: 0, fs: 2 }), "a free switch: no unassign first");
+        let _ = ask(
+            &mut app,
+            "set",
+            json!({ "position": 1, "controller": { "knob": "Gain", "source": "MIDI CC 11", "from": 2, "to": "8.0" } }),
+        );
+        let (sent, _) = marker_sent(&cmds);
+        let fam = crate::snapshots::family_of_device(2162694);
+        assert!(
+            matches!(sent[0], Cmd::AssignController { block: 0, cab: false, index: 0, controller, cc: 1 } if controller == fam.midi_ctrl)
+        );
+        assert!(
+            matches!(&sent[1], Cmd::ControllerBound { max: false, index: 0, value, .. } if (value.as_f64().unwrap() - 0.2).abs() < 1e-6)
+        );
+        assert!(
+            matches!(&sent[2], Cmd::ControllerBound { max: true, index: 0, value, .. } if (value.as_f64().unwrap() - 0.8).abs() < 1e-6)
+        );
+        assert!(matches!(sent[3], Cmd::ControllerCc { index: 0, cc: 11, .. }));
+        for bad in [
+            json!({ "knob": "Fuzz", "source": "EXP 1" }),
+            json!({ "knob": "Gain", "source": "EXP 7" }),
+            json!({ "knob": "Gain", "source": "none" }),
+        ] {
+            assert!(ask(&mut app, "set", json!({ "position": 1, "controller": bad })).try_recv().unwrap().is_err(), "{bad}");
+        }
+        assert!(cmds.try_iter().next().is_none(), "nothing sent for those");
+    }
+
+    #[test]
+    fn loading_another_preset_over_unsaved_changes_must_be_meant() {
+        let (mut app, cmds, _) = connected();
+        let _ = ask(&mut app, "set", json!({ "position": 1, "on": false }));
+        let _ = marker_sent(&cmds);
+        let refused = ask(&mut app, "load", json!({ "slot": "01B" })).try_recv().unwrap();
+        assert!(refused.unwrap_err().contains("discard_changes"));
+        assert!(ask(&mut app, "audition", json!({ "preset": crate::hlx::blank_for("x", 2162694) })).try_recv().unwrap().is_err());
+        assert!(cmds.try_iter().next().is_none(), "nothing was loaded");
+        let _ = ask(&mut app, "load", json!({ "slot": "01B", "discard_changes": true }));
+        let (sent, _) = marker_sent(&cmds);
+        assert!(matches!(sent[0], Cmd::Select(0, 1)));
+        // Loading clears it: the next load needs no promise.
+        let _ = ask(&mut app, "load", json!({ "slot": "01C" }));
+        assert!(matches!(marker_sent(&cmds).0[0], Cmd::Select(0, 2)));
+    }
+
+    #[test]
+    fn another_preset_loaded_on_the_pedal_takes_the_unsaved_changes_with_it() {
+        let (mut app, cmds, _) = connected();
+        let _ = ask(&mut app, "set", json!({ "position": 1, "on": false }));
+        let _ = marker_sent(&cmds);
+        app.on_event(Event::Current(0, 2, "Spare".into()));
+        let _ = ask(&mut app, "load", json!({ "slot": "01A" }));
+        assert!(matches!(marker_sent(&cmds).0[0], Cmd::Select(0, 0)));
     }
 }

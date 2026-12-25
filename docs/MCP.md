@@ -50,10 +50,15 @@ note. A refused request writes nothing.
 Settings > Pedal > **AI assistants**:
 
 - **Let assistants read the pedal and change the loaded preset**: `pedal_status`, `pedal_presets`, `pedal_read`,
-  `pedal_copy_to_library`, `pedal_load`, `pedal_set` (on/off, knobs, cab knobs; `per_snapshot` puts a knob on snapshots
+  `pedal_copy_to_library`, `pedal_load`, `pedal_set` (on/off, knobs, cab knobs, the block's footswitch, and a knob's
+  controller: an expression pedal, footswitch or MIDI CC with its range; `per_snapshot` puts a knob on snapshots
   first, as the Focus pad does, so the change belongs to the current snapshot alone), `pedal_block` (add, replace,
   remove an effect), `pedal_snapshot` (switch, rename) and `pedal_try` (put a preset file in the edit buffer to hear it).
-  None of these stores anything: they change the pedal's edit buffer, which the next preset change drops.
+  None of these stores anything: they change the pedal's edit buffer, which the next preset change drops. So once the
+  assistant has changed the loaded preset, `pedal_load` and `pedal_try` refuse unless it passes `discard_changes`
+  (or saves first). Whether snapshot changes survive picking another snapshot is the pedal's own Snapshot Edits
+  setting (Recall or Discard), which the tools can't read. Reading a preset lists its controllers: what each expression
+  pedal, footswitch and MIDI CC moves, and over what range.
 - **...and store presets in its slots**: `pedal_save` (the loaded preset into its slot), `pedal_write` (a file into a
   slot), `pedal_rename`, `pedal_slots` (copy, move, swap). Each slot is backed up first, and with "Ask before writing to
   or clearing a slot" on (General, on by default) ToneStrand asks you in its window and the assistant waits for your answer.
