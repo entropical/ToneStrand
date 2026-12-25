@@ -154,7 +154,7 @@ page. For Windows, in either form:
 
 HX Edit is not needed (see above). The program isn't
 code-signed, so Windows SmartScreen may warn the first time: choose **More info**, then
-**Run anyway**. Windows, and the Android app on one tablet, are what has been tried. On a Mac you can build from source (CI builds it; nobody has run it). The Linux build is new and has not yet been tried with a pedal.
+**Run anyway**. Windows, macOS (through a ToneStrand Box; build it from source, see docs/BUILDING.md) and the Android app on one tablet are what has been tried. The Linux build is new and has not yet been tried with a pedal.
 
 ## Linux
 

@@ -113,7 +113,7 @@ synced (OneDrive) or the exe is still running: close `tonestrand.exe` and build 
   presets, not by clicking through it; tempo does not follow the snapshot there.
 - Sends/returns: drawn as loop markers; placing them uses the nearest free slot. A return
   placed before its send is flagged, not prevented.
-- macOS builds in CI but has never been run; there is no Linux build yet.
+- macOS: runs and has been used with a pedal through a ToneStrand Box (2026-12-20; `packaging/macos/build-macos.sh` makes the app); USB not tried. Linux: builds and packs in CI, not run by a person.
 - Command Center on the pedal document (checked on an HX Stomp only): a trigger grid (Instant 1-6, FS 1-5, EXP 1-2) with
   a per-trigger editor for every command type, a snapshot selector (each snapshot keeps its own values) and
   a Momentary switch for CC Toggle and Hotkey. Slot order is from live capture. On the loaded preset a

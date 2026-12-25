@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>CFBundleName</key>
+    <string>ToneStrand</string>
+    <key>CFBundleDisplayName</key>
+    <string>ToneStrand</string>
+    <key>CFBundleIdentifier</key>
+    <string>com.tonestrand.app</string>
+    <key>CFBundleExecutable</key>
+    <string>tonestrand</string>
+    <key>CFBundleIconFile</key>
+    <string>ToneStrand</string>
+    <key>CFBundlePackageType</key>
+    <string>APPL</string>
+    <key>CFBundleShortVersionString</key>
+    <string>@VERSION@</string>
+    <key>CFBundleVersion</key>
+    <string>@BUILD@</string>
+    <key>LSMinimumSystemVersion</key>
+    <string>11.0</string>
+    <key>LSApplicationCategoryType</key>
+    <string>public.app-category.music</string>
+    <key>NSHighResolutionCapable</key>
+    <true/>
+    <key>NSHumanReadableCopyright</key>
+    <string>GPL-3.0-or-later</string>
+    <key>NSLocalNetworkUsageDescription</key>
+    <string>ToneStrand finds and connects to your ToneStrand Box on the local network to edit the pedal plugged into it.</string>
+    <key>NSBonjourServices</key>
+    <array>
+        <string>_tonerelay._tcp</string>
+    </array>
+</dict>
+</plist>

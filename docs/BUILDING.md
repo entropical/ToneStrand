@@ -17,9 +17,20 @@
 No other system libraries: USB uses the pure-Rust `nusb` crate (no libusb), the WebSocket to
 the ToneStrand Box link uses `tungstenite`, and box discovery uses `mdns-sd`.
 
-So far it has only been built and used on **Windows 11**; CI builds macOS but nobody has run it. The code has macOS/Linux branches
-(file manager, link opening, window level) but those builds haven't been tried; expect small
-fixes there.
+It is used on **Windows 11**. The macOS build was first run on 2026-12-20 (macOS 27, Apple silicon): it builds, all tests
+pass, the window opens and `--screenshot` renders, and it has been used with a pedal through a ToneStrand Box (USB not tried
+yet). The Linux build has not been run by a person.
+
+### macOS app
+
+    packaging/macos/build-macos.sh [--native] [version]
+
+makes `dist/ToneStrand.app` (a universal binary for Apple silicon and Intel; `--native` builds only this Mac's
+architecture) and `dist/ToneStrand-<version>-macos.zip`. The `Info.plist` (`packaging/macos/`) carries
+`NSLocalNetworkUsageDescription` and `NSBonjourServices` (`_tonerelay._tcp`): macOS 15 and later ask for local-network
+access before an app may find or reach a ToneStrand Box, and a binary run outside a bundle has neither. The app is signed
+ad hoc, which runs on the Mac that built it; another Mac needs a Developer ID signature and notarisation (not set up), or
+right-click > Open the first time.
 
 ## Build and run
 
