@@ -19,6 +19,35 @@ reinstalls and starts `com.tonestrand.app` (debug label "ToneStrand (test)"; `-R
 `android/app/app/build/outputs/apk/debug/app-debug.apk`, signed with the Gradle debug key.
 It also removes the old spike app `com.tonestrand.spike` if present.
 
+## Building on macOS or Linux
+
+    android/build.sh [--abi arm64-v8a|x86_64] [--device <serial>] [--no-install] [--release] [--version V] [--version-code N]
+
+The same steps as `build.ps1`; it builds for arm64-v8a (a phone or tablet) by default and installs on the one device
+`adb devices` lists. Tools, as in CI: an Android SDK (`ANDROID_HOME`, default `~/Library/Android/sdk` on macOS) with
+`ndk;27.2.12479018`, `platforms;android-35` and `build-tools;35.0.0`; a JDK 17 (`JAVA_HOME`, default Homebrew's
+`openjdk@17` on macOS); Gradle 8.9 (`GRADLE`, default `$ANDROID_HOME/../gradle-8.9/bin/gradle`); `cargo install cargo-ndk`
+and `rustup target add aarch64-linux-android`. On macOS: `brew install openjdk@17` and `brew install --cask
+android-commandlinetools` (for `sdkmanager --sdk_root=$HOME/Library/Android/sdk ...`). Android Studio's own Java (25) is
+too new for Gradle 8.9. Built and installed this way on a Galaxy S23+ (Android 17) on 2026-12-25: it starts, finds its
+shared folder and takes the multicast lock; not yet used with the Box there.
+
+## Android Studio
+
+Open **`android/app`** (not `android/`: that is the Cargo workspace; `android/app` is the Gradle project), let it sync, pick
+the device and press Run. Before each build from Android Studio, the Gradle task `cargoNdk` (`app/app/build.gradle`) runs
+`cargo ndk` for the ABI of the device being run on (Android Studio passes it); command-line Gradle and CI skip it, as
+`build.ps1`, `build.sh` and CI build the library themselves (`-Pcargo` runs it from the command line too). It finds
+`cargo` in `~/.cargo/bin`, since an Android Studio started from the Dock does not have the shell's PATH.
+
+- Gradle: the wrapper (`android/app/gradlew`, Gradle 8.9, pinned by checksum).
+- NDK: `ndkVersion` in `app/app/build.gradle` (27.2.12479018); Android Studio offers to install it.
+- JDK: Gradle 8.9 needs Java 17 to 22; Android Studio's own Java is newer. Set Settings > Build, Execution, Deployment >
+  Build Tools > Gradle > Gradle JDK to a JDK 17, or put `java.home=<JDK 17>` in `android/app/.gradle/config.properties`
+  (what Android Studio's default choice, GRADLE_LOCAL_JAVA_HOME, reads; machine-local and not in git).
+- Debugging over Wi-Fi (Android 11+): Developer options > Wireless debugging > Pair device with pairing code, then
+  `adb pair <ip>:<port> <code>` and `adb connect <ip>:<port>` (`adb mdns services` lists both ports).
+
 ## Emulator
 
 AVD `ToneStrand_Tablet` (2560x1600):

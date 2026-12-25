@@ -6,3 +6,8 @@ app/.gradle/
 app/app/build/
 app/build/
 app/local.properties
+
+# Android Studio (open android/app; its project files stay local)
+.idea/
+app/.idea/
+*.iml
