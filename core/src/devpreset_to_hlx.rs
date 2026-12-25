@@ -542,10 +542,20 @@ mod tests {
                     ));
                     continue;
                 }
-                // As many values too: a delay's Trails (the value after its knobs) must not be dropped.
-                if a.kind == Kind::Block && (a.values.len() != b.values.len() || !a.values.iter().zip(&b.values).all(|(x, y)| close(x, y)))
-                {
-                    problems.push(format!("{tag}: values changed ({} values, then {})", a.values.len(), b.values.len()));
+                if a.kind == Kind::Block && !a.values.iter().zip(&b.values).all(|(x, y)| close(x, y)) {
+                    problems.push(format!("{tag}: values changed"));
+                }
+                // The value after the listed knobs (a delay's Trails, a cab's Mic) must not be dropped. (A block saved by older
+                // firmware can come back with more values than it had, the knobs a newer effects list has: not a loss.)
+                // (Found from the effects list directly, not through `Catalog::hidden_value`, which this checks.)
+                if let Some(m) = a.model {
+                    let i = cat.wire_params(m).len();
+                    let id = cat.param(m, i).1.map(|p| p.id).filter(|id| id.starts_with('@'));
+                    if let Some(id) = id.filter(|_| a.values.len() > i) {
+                        if b.values.get(i).is_none_or(|v| !close(&a.values[i], v)) {
+                            problems.push(format!("{tag}: {id} lost"));
+                        }
+                    }
                 }
                 if a.kind == Kind::Block {
                     for n in 0..original.snapshot_names().len() {

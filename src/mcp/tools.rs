@@ -843,6 +843,44 @@ impl Tools {
         }
     }
 
+    /// A knob of a .hlx block on an expression pedal, a footswitch or a MIDI CC, with its range (or off it: source "none").
+    fn hlx_controller(&self, doc: &mut Value, b: &HlxBlock, fam: snapshots::Family, ctl: &Value) -> Result<(), String> {
+        use snapshots::Source;
+        let number = self.number_of_block(doc, b).ok_or_else(|| format!("{} is not in the effects list", b.model))?;
+        let name = ctl.get("knob").and_then(Value::as_str).ok_or("controller needs \"knob\"")?;
+        let all = self.knobs(number);
+        let (id, kname, meta) = all
+            .iter()
+            .find(|(id, n, _)| norm(id) == norm(name) || norm(n) == norm(name))
+            .cloned()
+            .ok_or_else(|| format!("{} has no knob \"{name}\"", self.name(number)))?;
+        let source = ctl.get("source").and_then(Value::as_str).ok_or("controller needs \"source\": EXP 1, FS 3, MIDI CC 11 or none")?;
+        let t: String = source.to_ascii_lowercase().chars().filter(|c| !c.is_whitespace()).collect();
+        let num = |p: &[&str]| p.iter().find_map(|p| t.strip_prefix(p).and_then(|r| r.parse::<i64>().ok()));
+        let bad = || format!("source is EXP 1 to {}, FS 1 to {}, MIDI CC 0 to 127, or none (not {source})", fam.exp_count, fam.fs_count);
+        let (src, cc) = if matches!(t.as_str(), "none" | "off") {
+            (None, None)
+        } else if let Some(n) = num(&["expression", "exp"]) {
+            ((1..=fam.exp_count).contains(&n).then_some((Some(Source::Exp(n)), None))).ok_or_else(bad)?
+        } else if let Some(n) = num(&["footswitch", "fs"]) {
+            ((1..=fam.fs_count).contains(&n).then_some((Some(Source::Footswitch(n)), None))).ok_or_else(bad)?
+        } else if let Some(n) = num(&["midicc", "cc", "midi"]) {
+            ((0..=127).contains(&n).then_some((Some(Source::Midi), Some(n)))).ok_or_else(bad)?
+        } else {
+            return Err(bad());
+        };
+        let (lo, hi) = meta.as_ref().map(|m| (m.min, m.max)).unwrap_or((0.0, 1.0));
+        let bound = |key: &str, default: f64| -> Result<f64, String> {
+            match ctl.get(key) {
+                None => Ok(default),
+                Some(v) => raw_value(meta.as_ref(), v).ok_or_else(|| format!("{kname}: {v} is not a value it takes")),
+            }
+        };
+        let (from, to) = (bound("from", lo)?, bound("to", hi)?);
+        snapshots::assign(doc, b, &id, src, from, to, cc);
+        Ok(())
+    }
+
     // ---------------------------------------------------------------- edit ---
 
     /// The block `path` (1-based, default 1) / `block` (1-based) of a preset.
@@ -885,6 +923,9 @@ impl Tools {
                         snapshots::select(doc, cur);
                     }
                     None => self.apply_changes(doc, &b, c, false)?,
+                }
+                if let Some(ctl) = c.get("controller") {
+                    self.hlx_controller(doc, &b, fam, ctl)?;
                 }
                 if let Some(fs) = c.get("footswitch") {
                     match fs.as_i64() {

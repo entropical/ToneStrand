@@ -1096,3 +1096,54 @@ fn setting_trails_on_a_delay_that_lacks_it_adds_it_as_the_pedal_does() {
     let back = DevicePreset::parse(&doc.encode_checked().unwrap()).unwrap();
     assert_eq!(back.slots()[0].values[index], Value::Bool(false));
 }
+
+/// Putting a block's on/off on a MIDI CC on real pedal documents (`HX_PRESETS_DIR`, searched one folder deep): the record is
+/// added in the pedal's form, every other assignment (and its snapshot values) stays, and taking it off again gives back the
+/// same assignments; the document still encodes.
+#[test]
+fn a_blocks_on_off_goes_on_a_midi_cc_and_off_again_on_real_presets() {
+    let Ok(dir) = std::env::var("HX_PRESETS_DIR") else { return };
+    let mut files = Vec::new();
+    for e in std::fs::read_dir(&dir).unwrap().flatten() {
+        let p = e.path();
+        if p.is_dir() {
+            files.extend(std::fs::read_dir(&p).unwrap().flatten().map(|e| e.path()));
+        } else {
+            files.push(p);
+        }
+    }
+    let key =
+        |c: &crate::devpreset::Ctl| (c.controller, c.kind, c.wire, c.index, c.cab, c.cc, format!("{:?}{:?}{:?}", c.min, c.max, c.snaps));
+    let mut checked = 0;
+    for path in files.iter().filter(|p| p.extension().and_then(|x| x.to_str()) == Some("hxpreset")) {
+        let Ok(original) = DevicePreset::parse(&std::fs::read(path).unwrap()) else { continue };
+        // The first block whose on/off is not on a CC yet.
+        let midi = crate::snapshots::family_of_device(original.guess_device()).midi_ctrl;
+        let before = original.controllers();
+        let Some(s) = original.slots().into_iter().find(|s| {
+            s.kind == crate::devpreset::Kind::Block
+                && !before.iter().any(|c| c.kind == 2 && c.wire == s.wire_block() && c.controller == midi)
+        }) else {
+            continue;
+        };
+        let mut doc = original.clone();
+        if !doc.set_block_cc(s.wire_block(), Some(99)) {
+            continue;
+        }
+        let with = DevicePreset::parse(&doc.encode_checked().unwrap()).unwrap();
+        let after = with.controllers();
+        let name = path.display();
+        assert_eq!(after.len(), before.len() + 1, "{name}");
+        let added = after.iter().find(|c| c.kind == 2 && c.wire == s.wire_block() && c.controller == midi).unwrap();
+        assert_eq!(added.cc, 99, "{name}");
+        let others: Vec<_> = after.iter().filter(|c| !(c.kind == 2 && c.wire == s.wire_block())).map(key).collect();
+        assert_eq!(others, before.iter().map(key).collect::<Vec<_>>(), "{name}: the other assignments stay as they were");
+        let mut back = with.clone();
+        assert!(back.set_block_cc(s.wire_block(), None));
+        let back = DevicePreset::parse(&back.encode_checked().unwrap()).unwrap();
+        assert_eq!(back.controllers().iter().map(key).collect::<Vec<_>>(), before.iter().map(key).collect::<Vec<_>>(), "{name}: off again");
+        checked += 1;
+    }
+    assert!(checked > 0, "no presets with a table of assignments read");
+    eprintln!("checked {checked} presets");
+}

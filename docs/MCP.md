@@ -50,8 +50,9 @@ note. A refused request writes nothing.
 Settings > Pedal > **AI assistants**:
 
 - **Let assistants read the pedal and change the loaded preset**: `pedal_status`, `pedal_presets`, `pedal_read`,
-  `pedal_copy_to_library`, `pedal_load`, `pedal_set` (on/off, knobs, cab knobs, the block's footswitch, and a knob's
-  controller: an expression pedal, footswitch or MIDI CC with its range; `per_snapshot` puts a knob on snapshots
+  `pedal_copy_to_library`, `pedal_load`, `pedal_set` (on/off, knobs, cab knobs, the block's footswitch, its on/off on a
+  MIDI CC (`on_off_cc`: the pedal has no request of its own for that, so the edit buffer is rewritten with the pedal's own
+  record), and a knob's controller: an expression pedal, footswitch or MIDI CC with its range; `per_snapshot` puts a knob on snapshots
   first, as the Focus pad does, so the change belongs to the current snapshot alone), `pedal_block` (add, replace,
   remove an effect), `pedal_snapshot` (switch, rename) and `pedal_try` (put a preset file in the edit buffer to hear it).
   None of these stores anything: they change the pedal's edit buffer, which the next preset change drops. So once the
@@ -72,7 +73,10 @@ order, so the marker's answer means the request is done, and the errors before i
 
 ## Limits
 
-- The pedal tools were checked against a pretend pedal (tests) and the window, not yet on a real one.
+- The pedal tools were checked against a pretend pedal (tests), the window and real presets read from backups; on a real
+  pedal: reading, loading and live knob changes. Not tried there yet: footswitch and controller assignment, `on_off_cc`.
+- `edit_preset` puts knobs on controllers in a .hlx; a block's on/off on a MIDI CC in a .hlx is not supported (its form
+  in HX Edit's files is not known here).
 - Serial paths only: `create_preset` doesn't make splits, and `edit_preset` adds into a split path only at its end.
 - An amp's matching cab is HX Edit's default pairing, not always the real amp's speakers; the assistant is told to choose.
 - A tone made this way is a starting point; its knob values come from the assistant's knowledge of the gear.

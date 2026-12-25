@@ -54,7 +54,7 @@ Settings > Pedal > AI assistants turned on; pedal_status says what is allowed. E
 - Playing: pedal_load loads a slot. pedal_set, pedal_block and pedal_snapshot change the LOADED preset in the pedal's edit \
 buffer only: the person hears it at once and nothing is stored. Blocks are named by path and position, as pedal_read \
 shows them. A knob not on snapshots has one value for every snapshot: to change it in the current snapshot alone, \
-pass per_snapshot. Whether snapshot changes survive picking another snapshot is the pedal's own Snapshot Edits setting \
+pass per_snapshot; on_off_cc puts a block's on/off on a MIDI CC. Whether snapshot changes survive picking another snapshot is the pedal's own Snapshot Edits setting \
 (Recall or Discard), which these tools can't read: save before switching, or ask. pedal_set also sets a block's \
 footswitch and puts a knob on an expression pedal, footswitch or MIDI CC with its range; pedal_read lists what each \
 controller moves. pedal_try puts a preset file on the pedal to hear (edit buffer only).
@@ -90,6 +90,18 @@ fn tool_list() -> Value {
     let path = json!({ "type": "integer", "description": "Path as pedal_read shows it (default 1)" });
     let position = json!({ "type": "integer", "description": "Position as pedal_read shows it, from 1" });
     let file = json!({ "type": "string", "description": "A preset file: path from list_presets, or a full path" });
+    let controller = json!({
+        "type": "object",
+        "description": "Put one knob on a controller (expression pedal, footswitch or MIDI CC) with its range, or take it off",
+        "properties": {
+            "knob": { "type": "string" },
+            "source": { "type": "string", "description": "EXP 1, EXP 2, FS 3, MIDI CC 11, or none" },
+            "from": { "type": ["number", "string"], "description": "The knob's value at the heel / off end, as HX Edit shows it" },
+            "to": { "type": ["number", "string"], "description": "The value at the toe / on end" },
+            "cab": { "type": "boolean", "description": "Pedal presets: the block's cab's knob" }
+        },
+        "required": ["knob", "source"]
+    });
     let files = json!([
         {
             "name": "search_effects",
@@ -206,6 +218,7 @@ fn tool_list() -> Value {
                                 "cab_knobs": knobs,
                                 "footswitch": { "type": "integer", "description": "0 takes it off" },
                                 "momentary": { "type": "boolean" },
+                                "controller": controller.clone(),
                                 "name": { "type": "string", "description": "snapshot_name" },
                                 "bpm": { "type": "number", "description": "tempo" }
                             },
@@ -262,18 +275,8 @@ fn tool_list() -> Value {
                     "cab_knobs": knobs,
                     "per_snapshot": { "type": "boolean", "description": "Only the current snapshot gets the new knob values" },
                     "footswitch": { "type": "integer", "description": "The footswitch that turns this block on and off, from 1 (0 takes it off)" },
-                    "controller": {
-                        "type": "object",
-                        "description": "Put one knob on a controller, change its range, or take it off",
-                        "properties": {
-                            "knob": { "type": "string" },
-                            "source": { "type": "string", "description": "EXP 1, EXP 2, FS 3, MIDI CC 11, or none" },
-                            "from": { "type": ["number", "string"], "description": "The knob's value at the heel / off end, as HX Edit shows it" },
-                            "to": { "type": ["number", "string"], "description": "The value at the toe / on end" },
-                            "cab": { "type": "boolean", "description": "The block's cab's knob" }
-                        },
-                        "required": ["knob", "source"]
-                    }
+                    "on_off_cc": { "type": ["integer", "string"], "description": "A MIDI CC (0 to 127) that turns this block on and off, or \"none\"" },
+                    "controller": controller
                 },
                 "required": ["position"]
             },

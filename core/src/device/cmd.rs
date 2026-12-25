@@ -261,6 +261,12 @@ pub enum Cmd {
     AuditionDoc {
         doc: Vec<u8>,
     },
+    /// Put a block's on/off on a MIDI CC (or take it off with `None`) on the loaded preset: the pedal's current document with that
+    /// assignment changed is written back to its edit buffer (not saved to a slot), and read again.
+    SetBlockCc {
+        block: i64,
+        cc: Option<i64>,
+    },
     /// Does nothing but answer `Event::Marker` with the same number: the commands are run in order, so its answer says
     /// that everything sent before it has been done (an assistant waits for it).
     Marker(u64),
@@ -380,6 +386,7 @@ impl Cmd {
                 | Cmd::UnassignFootswitch { .. }
                 | Cmd::AuditionHlx { .. }
                 | Cmd::AuditionDoc { .. }
+                | Cmd::SetBlockCc { .. }
         )
     }
 }

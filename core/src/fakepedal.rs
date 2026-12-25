@@ -1079,3 +1079,32 @@ fn a_hlx_preset_that_cannot_be_converted_is_not_tried() {
     assert!(no_slot_written(&requests));
     assert!(pedal.lock().unwrap().same_as(&loaded));
 }
+
+#[test]
+fn a_blocks_on_off_on_a_cc_is_written_to_the_edit_buffer_only() {
+    use crate::device::Cmd;
+    let (_, mut loaded, _) = two_presets();
+    // The made-up document has no table of assignments: nothing is written.
+    let (mut s, shared, _) = holding(loaded.clone(), |_| false);
+    let events = run_all(&mut s, vec![Cmd::SetBlockCc { block: 0, cc: Some(102) }]);
+    assert!(events.iter().any(|e| matches!(e, Event::Error(m) if m.contains("no room"))));
+    assert!(!shared.lock().unwrap().requests.iter().any(|(o, _)| *o == op::WRITE_EDIT_BUFFER));
+    // With a table (one row per controller number, as a pedal's own document has).
+    let rows = Value::Array(vec![Value::Array(Vec::new(), crate::msgpack::AUTO); 32], crate::msgpack::AUTO);
+    if let Value::Map(pairs, _) = &mut loaded.tone {
+        match pairs.iter_mut().find(|(k, _)| k.as_i64() == Some(4)) {
+            Some((_, v)) => *v = rows,
+            None => pairs.push((Value::int(4), rows)),
+        }
+    }
+    let (mut s, shared, pedal) = holding(loaded, |_| false);
+    let events = run_all(&mut s, vec![Cmd::SetBlockCc { block: 0, cc: Some(102) }]);
+    assert!(events.iter().any(|e| matches!(e, Event::Done(m) if m.contains("CC 102"))));
+    let held = pedal.lock().unwrap().clone();
+    let c = held.controllers();
+    assert_eq!(c.len(), 1);
+    assert_eq!((c[0].kind, c[0].wire, c[0].cc), (2, 0, 102));
+    let requests = shared.lock().unwrap().requests.clone();
+    assert!(requests.iter().any(|(o, _)| *o == op::WRITE_EDIT_BUFFER));
+    assert!(no_slot_written(&requests));
+}

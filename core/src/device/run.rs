@@ -130,7 +130,8 @@ fn execute(s: &mut Session, send: &dyn Fn(Event), st: &mut LinkState, cmd: Cmd) 
         | Cmd::SetSetting { .. }
         | Cmd::CopySnapshot { .. }
         | Cmd::AuditionHlx { .. }
-        | Cmd::AuditionDoc { .. }) => live_ops(s, send, c),
+        | Cmd::AuditionDoc { .. }
+        | Cmd::SetBlockCc { .. }) => live_ops(s, send, c),
         c @ (Cmd::SetCommandValues { .. }
         | Cmd::SetMomentary { .. }
         | Cmd::SetCommand { .. }

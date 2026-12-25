@@ -238,6 +238,54 @@ impl DevicePreset {
         }
     }
 
+    /// Put a block's on/off on a MIDI CC (`Some(cc)`), or take it off (`None`); any other on/off-by-CC assignment of the block
+    /// goes. The record is the pedal's own (seen in its saves: `{0: MIDI controller, 1: cc, 2: nil, 3: nil, 4: 2, 5: wire, 9: 5,
+    /// 10: 300, 11: false, 12: 0}`; what fields 9 to 12 mean is not known, they are written as the pedal writes them), in the
+    /// pedal's order (by controller, then slot). False when the document has no table of assignments or no room for one more.
+    pub fn set_block_cc(&mut self, wire: i64, cc: Option<i64>) -> bool {
+        let fam = crate::snapshots::family_of_device(self.guess_device());
+        let midi = fam.midi_ctrl;
+        if self.tone.get(4).and_then(Value::as_array).is_none_or(|t| t.len() <= midi.max(0) as usize) {
+            return false;
+        }
+        let mut list: Vec<Ctl> =
+            self.controllers().into_iter().filter(|c| !(c.kind == 2 && c.wire == wire && c.controller == midi)).collect();
+        if let Some(cc) = cc {
+            if list.len() >= MAX_ASSIGNMENTS {
+                return false;
+            }
+            let raw = Value::map(vec![
+                (0, Value::int(midi)),
+                (1, Value::int(cc)),
+                (2, Value::Nil),
+                (3, Value::Nil),
+                (4, Value::int(2)),
+                (5, Value::int(wire)),
+                (9, Value::int(5)),
+                (10, Value::int(300)),
+                (11, Value::Bool(false)),
+                (12, Value::int(0)),
+            ]);
+            let new = Ctl {
+                controller: midi,
+                kind: 2,
+                wire,
+                index: 0,
+                cab: false,
+                min: Value::Nil,
+                max: Value::Nil,
+                cc,
+                snapshot_disable: false,
+                raw,
+                snaps: Vec::new(),
+            };
+            let at = list.iter().position(|c| (c.controller, c.wire) > (midi, wire)).unwrap_or(list.len());
+            list.insert(at, new);
+        }
+        self.set_controllers(&list);
+        true
+    }
+
     /// Take a slot's knobs off their controllers and footswitches (its on/off assignment stays). For a slot
     /// that gets another effect: the old one's knob numbers mean nothing there.
     pub fn drop_knob_controllers(&mut self, wire: i64) {

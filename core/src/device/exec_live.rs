@@ -84,6 +84,18 @@ pub(super) fn live_ops(s: &mut Session, send: &dyn Fn(Event), cmd: Cmd) -> Resul
             read_live(s, send)?;
             send(Event::Done("On the pedal to try (not stored: Save on pedal keeps it)".into()));
         }
+        Cmd::SetBlockCc { block, cc } => {
+            let mut doc = crate::devpreset::DevicePreset::parse(&s.read_current().map_err(|e| e.to_string())?)?;
+            if !doc.set_block_cc(block, cc) {
+                return Err("this preset has no room for another assignment".into());
+            }
+            s.write_edit_buffer(doc.encode_checked()?).map_err(|e| e.to_string())?;
+            read_live(s, send)?;
+            send(Event::Done(match cc {
+                Some(cc) => format!("On/off on MIDI CC {cc} (Save on pedal keeps it)"),
+                None => "On/off taken off its MIDI CC (Save on pedal keeps it)".into(),
+            }));
+        }
         Cmd::AuditionDoc { doc } => {
             // `write_edit_buffer` checks it is a pedal document and encodes it through `encode_checked`.
             s.write_edit_buffer(doc).map_err(|e| e.to_string())?;

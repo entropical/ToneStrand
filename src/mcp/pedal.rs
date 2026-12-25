@@ -80,7 +80,7 @@ impl Tools {
     }
 
     pub fn pedal_set(&self, a: &Value) -> Reply {
-        ask("set", pick(a, &["path", "position", "on", "knobs", "cab_knobs", "per_snapshot", "footswitch", "controller"]))
+        ask("set", pick(a, &["path", "position", "on", "knobs", "cab_knobs", "per_snapshot", "footswitch", "controller", "on_off_cc"]))
     }
 
     pub fn pedal_snapshot(&self, a: &Value) -> Reply {

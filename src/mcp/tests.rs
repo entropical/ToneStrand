@@ -186,3 +186,38 @@ fn a_preset_files_controllers_say_what_each_pedal_moves() {
     assert_eq!(c[0]["moves"], "path 1 #3 Transistor Tape / Mix");
     assert_eq!((c[0]["from"].as_str(), c[0]["to"].as_str()), (Some("0 %"), Some("50 %")));
 }
+
+#[test]
+fn edits_put_knobs_on_controllers_with_their_range_and_take_them_off() {
+    let t = tools("edit-controllers");
+    let p = call(&t, "create_preset", texas()).unwrap();
+    let e = call(
+        &t,
+        "edit_preset",
+        json!({ "file": p["saved_to"], "changes": [
+            { "op": "set", "block": 3, "controller": { "knob": "Feedback", "source": "MIDI CC 4", "from": "30%", "to": "80%" } },
+            { "op": "set", "block": 1, "controller": { "knob": "Gain", "source": "EXP 1" } }
+        ] }),
+    )
+    .unwrap();
+    let c = e["controllers"].as_array().unwrap();
+    assert_eq!(c.len(), 2, "{e}");
+    let cc = c.iter().find(|x| x["source"] == "MIDI CC 4").unwrap();
+    assert_eq!(cc["moves"], "path 1 #3 Transistor Tape / Feedback");
+    assert_eq!((cc["from"].as_str(), cc["to"].as_str()), (Some("30 %"), Some("80 %")));
+    let exp = c.iter().find(|x| x["source"] == "EXP 1").unwrap();
+    assert_eq!((exp["from"].as_str(), exp["to"].as_str()), (Some("0.0"), Some("10.0")), "the knob's whole range when none is given");
+    let off = call(
+        &t,
+        "edit_preset",
+        json!({ "file": e["saved_to"], "changes": [{ "op": "set", "block": 1, "controller": { "knob": "Gain", "source": "none" } }] }),
+    )
+    .unwrap();
+    assert_eq!(off["controllers"].as_array().unwrap().len(), 1);
+    assert!(call(
+        &t,
+        "edit_preset",
+        json!({ "file": e["saved_to"], "changes": [{ "op": "set", "block": 1, "controller": { "knob": "Gain", "source": "EXP 9" } }] })
+    )
+    .is_err());
+}

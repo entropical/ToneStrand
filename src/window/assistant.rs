@@ -940,6 +940,15 @@ impl App {
                 cmds.push(Cmd::AssignFootswitch { block: wire, fs });
             }
         }
+        // The block's on/off on a MIDI CC (the pedal has no request of its own for it: the edit buffer is rewritten).
+        if let Some(v) = a.get("on_off_cc") {
+            let cc = match v {
+                Json::Number(n) => Some(n.as_i64().filter(|n| (0..=127).contains(n)).ok_or("on_off_cc is 0 to 127, or \"none\"")?),
+                Json::String(t) if matches!(t.trim().to_ascii_lowercase().as_str(), "none" | "off") => None,
+                _ => return Err("on_off_cc is 0 to 127, or \"none\"".into()),
+            };
+            cmds.push(Cmd::SetBlockCc { block: wire, cc });
+        }
         // A knob on an expression pedal, a footswitch or a MIDI CC, with its range, as the Controllers card does.
         if let Some(c) = a.get("controller") {
             let cab = c.get("cab").and_then(Json::as_bool).unwrap_or(false);
@@ -993,7 +1002,7 @@ impl App {
             }
         }
         if cmds.is_empty() {
-            return Err("nothing to change: give \"on\", \"knobs\", \"cab_knobs\", \"footswitch\" or \"controller\"".into());
+            return Err("nothing to change: give \"on\", \"knobs\", \"cab_knobs\", \"footswitch\", \"controller\" or \"on_off_cc\"".into());
         }
         self.docs[li].dirty = true;
         for c in cmds {
@@ -1355,5 +1364,18 @@ mod tests {
         app.on_event(Event::Current(0, 2, "Spare".into()));
         let _ = ask(&mut app, "load", json!({ "slot": "01A" }));
         assert!(matches!(marker_sent(&cmds).0[0], Cmd::Select(0, 0)));
+    }
+
+    #[test]
+    fn a_blocks_on_off_goes_on_a_midi_cc_through_the_edit_buffer() {
+        let (mut app, cmds, _) = connected();
+        let _ = ask(&mut app, "set", json!({ "position": 1, "on_off_cc": 102 }));
+        assert!(matches!(marker_sent(&cmds).0[0], Cmd::SetBlockCc { block: 0, cc: Some(102) }));
+        let _ = ask(&mut app, "set", json!({ "position": 1, "on_off_cc": "none" }));
+        assert!(matches!(marker_sent(&cmds).0[0], Cmd::SetBlockCc { block: 0, cc: None }));
+        for bad in [json!(128), json!("lots")] {
+            assert!(ask(&mut app, "set", json!({ "position": 1, "on_off_cc": bad })).try_recv().unwrap().is_err());
+        }
+        assert!(cmds.try_iter().next().is_none());
     }
 }
