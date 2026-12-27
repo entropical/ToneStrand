@@ -64,7 +64,9 @@ impl App {
                         self.compact_more_menu(ui);
                         // The connection: a status light (painted) and the menu with USB, boxes and pairing.
                         let (dot, text) = match (&self.connected, self.connecting) {
-                            (Some(n), _) => (good(), n.clone()),
+                            // Just the pedal ("HX Stomp", not "... via ToneStrand Box e8541f"): the whole name
+                            // covers the page menu and Presets on a phone. The menu shows the rest.
+                            (Some(n), _) => (good(), short_pedal_name(n)),
                             (None, true) => (orange(), "...".to_owned()),
                             _ => (muted(), "Pedal".to_owned()),
                         };
@@ -174,6 +176,11 @@ impl App {
     }
 }
 
+/// A connection's name without how it is reached: "HX Stomp via ToneStrand Box e8541f" is "HX Stomp".
+fn short_pedal_name(name: &str) -> String {
+    name.split(" via ").next().unwrap_or(name).trim().to_owned()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -210,5 +217,11 @@ mod tests {
         a.unit_report = Some(("This preset doesn't fit the HX Stomp".into(), lines, true));
         let r = window_rect(&mut a, "unit-report", |a, ctx| a.dialogs(ctx));
         assert!(r.right() <= 384.0 && r.left() >= 0.0, "{r:?}");
+    }
+
+    #[test]
+    fn the_top_bar_names_just_the_pedal() {
+        assert_eq!(short_pedal_name("HX Stomp via ToneStrand Box e8541f"), "HX Stomp");
+        assert_eq!(short_pedal_name("HX Stomp XL"), "HX Stomp XL");
     }
 }
